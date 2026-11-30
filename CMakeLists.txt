@@ -38,7 +38,7 @@ target_link_libraries(mkmanager_core PUBLIC mkcontract mkkit_strings)
 target_compile_features(mkmanager_core PUBLIC cxx_std_20)
 
 add_executable(MealKitManager WIN32 src/main.cpp src/App.h src/App.cpp src/Job.h src/Job.cpp)
-target_link_libraries(MealKitManager PRIVATE mkmanager_core mkmanager_imgui mkkit SDL3::SDL3-static)
+target_link_libraries(MealKitManager PRIVATE mkmanager_core mkmanager_imgui mkkit_sdl_app SDL3::SDL3-static)
 target_compile_definitions(MealKitManager PRIVATE MKMANAGER_VERSION="${PROJECT_VERSION}")
 
 foreach(target mkmanager_core MealKitManager)

@@ -1,7 +1,8 @@
 #pragma once
 
-// The Manager's names for the suite tokens (MkKit) and its font scope helper.
+// The Manager's names for the suite tokens, colors and font scope (MkKit).
 // The Manager is an "occasional screen": icon + label buttons, one accent (primary) button per page.
+#include <mkkit/Fonts.h>
 #include <mkkit/Style.h>
 
 #include <imgui.h>
@@ -27,22 +28,7 @@ using mkkit::tokens::kPillRounding;
 using mkkit::tokens::kSubtitle;
 using mkkit::tokens::kTitle;
 
-// Fonts loaded by main.cpp loadFonts (semibold falls back to regular)
-struct Fonts {
-    ImFont* regular = nullptr;
-    ImFont* semibold = nullptr;
-};
-inline Fonts& fonts() {
-    static Fonts f;
-    return f;
-}
-
-// Scoped font + size: theme::FontScope title(theme::kTitle, true);
-struct FontScope {
-    FontScope(float size, bool strong = false) { ImGui::PushFont(strong && fonts().semibold ? fonts().semibold : fonts().regular, size); }
-    ~FontScope() { ImGui::PopFont(); }
-    FontScope(const FontScope&) = delete;
-    FontScope& operator=(const FontScope&) = delete;
-};
+// theme::FontScope title(theme::kTitle, true);
+using mkkit::FontScope;
 
 } // namespace mkmanager::theme

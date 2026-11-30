@@ -14,14 +14,11 @@
 #include <mkcontract/Files.h>
 #include <mkcontract/User.h>
 
-#include <mkkit/Caption.h>
-#include <mkkit/Style.h>
+
+#include <mkkit/SdlApp.h>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <imgui.h>
-#include <imgui_impl_sdl3.h>
-#include <imgui_impl_sdlrenderer3.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -36,59 +33,6 @@
 #endif
 
 namespace {
-
-// One weight: a system font + a Korean font + the icon font merged (ImGui's default vector font if none).
-// Returns the font, or null when the latin file is missing; iconFont tells whether icons were merged
-ImFont* loadFontWeight(float size, const char* latinPath, const char* koreanPath, bool& iconFont) {
-    ImGuiIO& io = ImGui::GetIO();
-    if (!SDL_GetPathInfo(latinPath, nullptr)) return nullptr;
-    // The icon font lives in the Private Use Area; system fonts (DejaVu, Nanum) have their own glyphs there that
-    // would win the merge, so the text fonts leave that range to it
-    static const ImWchar kNoPrivateUse[] = {0xE000, 0xF8FF, 0};
-    ImFontConfig text;
-    text.GlyphExcludeRanges = kNoPrivateUse;
-    ImFont* font = io.Fonts->AddFontFromFileTTF(latinPath, size, &text);
-    if (!font) return nullptr;
-    ImFontConfig merge;
-    merge.MergeMode = true;
-    merge.GlyphExcludeRanges = kNoPrivateUse;
-    if (SDL_GetPathInfo(koreanPath, nullptr)) io.Fonts->AddFontFromFileTTF(koreanPath, size, &merge);
-    iconFont = false;
-    // Icon font (engine docs/TOOL_DESIGN.md section 2): Fluent UI System Icons beside the executable on every OS
-    // (third_party/fluent-icons, copied there by CMake)
-    {
-        const char* base = SDL_GetBasePath();
-        const std::string path = std::string(base ? base : "") + "FluentSystemIcons-Regular.ttf";
-        ImFontConfig icons;
-        icons.MergeMode = true;
-        icons.GlyphOffset = ImVec2(0.0f, 2.0f);
-        if (SDL_GetPathInfo(path.c_str(), nullptr) && io.Fonts->AddFontFromFileTTF(path.c_str(), size + 1.0f, &icons))
-            iconFont = true;
-    }
-    return font;
-}
-
-// Regular and semibold (TOOL_DESIGN 3.1 ramp; sizes are picked per PushFont). Returns whether icons were merged
-bool loadFonts(float size) {
-    mkmanager::theme::Fonts& f = mkmanager::theme::fonts();
-    bool icons = false;
-#if defined(_WIN32)
-    f.regular = loadFontWeight(size, "C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\malgun.ttf", icons);
-    bool strongIcons = false;
-    f.semibold = loadFontWeight(size, "C:\\Windows\\Fonts\\seguisb.ttf", "C:\\Windows\\Fonts\\malgunbd.ttf", strongIcons);
-#elif defined(__APPLE__)
-    f.regular = loadFontWeight(size, "/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/AppleSDGothicNeo.ttc", icons);
-#else
-    f.regular = loadFontWeight(size, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf", icons);
-#endif
-    if (!f.regular) {
-        ImFontConfig config;
-        config.SizePixels = size;
-        f.regular = ImGui::GetIO().Fonts->AddFontDefaultVector(&config);
-    }
-    if (!f.semibold) f.semibold = f.regular;
-    return icons;
-}
 
 int printList(const mkmanager::Catalog& catalog) {
     for (const mkmanager::Engine& e : catalog.engines())
@@ -312,20 +256,18 @@ bool onSomeDisplay(const Placement& p) {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string engine, capture, language, newName, newPath, newTemplate, newModules, open;
-    long frames = 0; // --frames N: quit after N frames (--capture saves the last screen as PNG, for docs/tests)
+    std::string engine, newName, newPath, newTemplate, newModules, open;
+    mkkit::CommonArgs common; // --frames, --capture, --lang (mkkit/AppFrame.h)
     bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false;
     std::string installVersion, installTool, askEngine;
     for (int i = 1; i < argc; ++i) {
+        if (common.take(i, argc, argv)) continue;
         if (std::strcmp(argv[i], "--engine") == 0 && i + 1 < argc) engine = argv[++i];
         else if (std::strcmp(argv[i], "--new") == 0 && i + 1 < argc) newName = argv[++i];
         else if (std::strcmp(argv[i], "--template") == 0 && i + 1 < argc) newTemplate = argv[++i];
         else if (std::strcmp(argv[i], "--modules") == 0 && i + 1 < argc) newModules = argv[++i];
         else if (std::strcmp(argv[i], "--path") == 0 && i + 1 < argc) newPath = argv[++i];
         else if (std::strcmp(argv[i], "--open") == 0 && i + 1 < argc) open = argv[++i];
-        else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = std::strtol(argv[++i], nullptr, 10);
-        else if (std::strcmp(argv[i], "--capture") == 0 && i + 1 < argc) capture = argv[++i];
-        else if (std::strcmp(argv[i], "--lang") == 0 && i + 1 < argc) language = argv[++i];
         else if (std::strcmp(argv[i], "--list") == 0) list = true;
         else if (std::strcmp(argv[i], "--releases") == 0) releases = true;
         else if (std::strcmp(argv[i], "--engines") == 0) enginesTab = true;
@@ -346,7 +288,7 @@ int main(int argc, char** argv) {
     if (uninstall) return uninstallManager(assumeYes);
     removeOldExe();
     if (releases || !installVersion.empty() || !installTool.empty()) return installCommand(installVersion, installTool);
-    if (frames == 0 && !list && newName.empty() && open.empty()) {
+    if (common.frames == 0 && !list && newName.empty() && open.empty()) {
         const int setup = setupFromPackage(!noLaunch);
         if (setup >= 0) return setup;
     }
@@ -362,97 +304,41 @@ int main(int argc, char** argv) {
         return printList(catalog);
     }
 
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        SDL_Log("SDL_Init failed: %s", SDL_GetError());
-        return 1;
-    }
-    const float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
-    SDL_Window* window = SDL_CreateWindow("MealKit Manager", static_cast<int>(1100 * scale), static_cast<int>(680 * scale),
-                                          SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
-    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
-    if (!renderer) {
-        SDL_Log("Cannot create the window: %s", SDL_GetError());
-        return 1;
-    }
-    SDL_SetRenderVSync(renderer, 1);
-    const bool automated = frames > 0; // docs/tests captures keep the fixed size
-    const Placement placement = automated ? Placement{} : loadPlacement();
-    if (placement.valid()) {
+    const bool automated = common.frames > 0; // docs/tests captures keep the fixed size
+    Placement placement, normal;
+    mkmanager::App app;
+    mkkit::SdlAppHooks hooks;
+    hooks.beforeShow = [&](SDL_Window* window) {
+        if (!automated) placement = loadPlacement();
+        if (!placement.valid()) return;
         SDL_SetWindowSize(window, placement.w, placement.h);
         if (onSomeDisplay(placement)) SDL_SetWindowPosition(window, placement.x, placement.y);
         else SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-    } else {
-        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-    }
-    SDL_ShowWindow(window);
-    Placement normal;
-    trackPlacement(window, normal);
-    if (placement.maximized) SDL_MaximizeWindow(window);
-
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    io.IniFilename = nullptr; // a single window, so there's no layout to save
-    mkkit::applyStyle(scale, mkkit::Screen::Occasional);
-    mkkit::applyDarkCaption(window);
-    const bool iconFont = loadFonts(mkmanager::theme::kBody);
-    ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
-    ImGui_ImplSDLRenderer3_Init(renderer);
-
-    mkmanager::App app;
-    app.window = window;
-    app.iconFont = iconFont;
-    app.renderer = renderer;
-    app.init(engine);
-    if (!language.empty()) mkmanager::setLanguage(language);
-    if (enginesTab) app.showEngines();
-    if (toolsTab) app.showToolsPage();
-    if (settings) app.showSettings();
-    if (newDialog) app.showNewProject();
-    if (!askEngine.empty()) app.showEngineInstall(askEngine);
-
-    long frame = 0;
-    for (bool running = true; running;) {
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            ImGui_ImplSDL3_ProcessEvent(&event);
-            if (event.type == SDL_EVENT_QUIT) running = false;
-            if (event.type == SDL_EVENT_WINDOW_MOVED || event.type == SDL_EVENT_WINDOW_RESIZED) trackPlacement(window, normal);
-            if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == SDL_GetWindowID(window)) running = false;
-        }
-        if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) {
-            SDL_Delay(10);
-            continue;
-        }
-        ImGui_ImplSDLRenderer3_NewFrame();
-        ImGui_ImplSDL3_NewFrame();
-        ImGui::NewFrame();
-        app.frame();
-        if (app.quitRequested) running = false;
-        ImGui::Render();
-
-        SDL_SetRenderScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
-        SDL_SetRenderDrawColorFloat(renderer, 0x11 / 255.0f, 0x11 / 255.0f, 0x11 / 255.0f, 1.0f); // theme gray 1
-        SDL_RenderClear(renderer);
-        ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
-        if (frames > 0 && ++frame >= frames) {
-            if (!capture.empty()) {
-                SDL_Surface* shot = SDL_RenderReadPixels(renderer, nullptr);
-                if (!shot || !SDL_SavePNG(shot, capture.c_str())) SDL_Log("Cannot save %s: %s", capture.c_str(), SDL_GetError());
-                SDL_DestroySurface(shot);
-            }
-            running = false;
-        }
-        SDL_RenderPresent(renderer);
-    }
-
-    if (!automated) savePlacement(window, normal);
-    ImGui_ImplSDLRenderer3_Shutdown();
-    ImGui_ImplSDL3_Shutdown();
-    ImGui::DestroyContext();
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
-    return 0;
+    };
+    hooks.shown = [&](SDL_Window* window) {
+        trackPlacement(window, normal);
+        if (placement.maximized) SDL_MaximizeWindow(window);
+    };
+    hooks.start = [&](const mkkit::SdlAppHost& host) {
+        app.window = host.window;
+        app.iconFont = host.iconFont;
+        app.renderer = host.renderer;
+        app.init(engine);
+        if (!common.lang.empty()) mkmanager::setLanguage(common.lang);
+        if (enginesTab) app.showEngines();
+        if (toolsTab) app.showToolsPage();
+        if (settings) app.showSettings();
+        if (newDialog) app.showNewProject();
+        if (!askEngine.empty()) app.showEngineInstall(askEngine);
+    };
+    hooks.event = [&](const SDL_Event& event) {
+        if (event.type == SDL_EVENT_WINDOW_MOVED || event.type == SDL_EVENT_WINDOW_RESIZED) trackPlacement(app.window, normal);
+    };
+    hooks.frame = [&](double) { app.frame(); };
+    hooks.done = [&] { return app.quitRequested; };
+    hooks.stop = [&] {
+        if (!automated) savePlacement(app.window, normal);
+    };
+    // One window: there is no layout to save
+    return mkkit::runSdlApp({.title = "MealKit Manager", .width = 1100, .height = 680, .screen = mkkit::Screen::Occasional}, common, hooks);
 }
