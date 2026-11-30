@@ -6,6 +6,7 @@
 #include "ToolIcons.h"
 
 #include <mkkit/FuzzyMatch.h>
+#include <mkkit/Status.h>
 #include <mkkit/Controls.h>
 #include <mkkit/Language.h>
 
@@ -13,6 +14,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <utility>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -482,22 +484,7 @@ void App::pageTitle(const char* title) {
 }
 
 bool App::actionButton(const char* glyph, const std::string& label, bool primary, const char* tooltip) {
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, theme::kPillRounding); // S2 buttons are pills
-    if (primary) {
-        ImGui::PushStyleColor(ImGuiCol_Button, theme::accent());
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::accentHover());
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::accentDown());
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-    }
-    bool pressed;
-    {
-        theme::FontScope font(theme::kBody, true);
-        pressed = ImGui::Button((iconLabel(glyph, label.c_str()) + "##" + label).c_str());
-    }
-    if (primary) ImGui::PopStyleColor(4);
-    ImGui::PopStyleVar();
-    if (tooltip) ImGui::SetItemTooltip("%s", tooltip);
-    return pressed;
+    return mkkit::actionButton(glyph, label.c_str(), {.primary = primary, .iconFont = iconFont, .tooltip = tooltip});
 }
 
 SDL_Texture* App::projectIcon(const Project& p) {
@@ -691,29 +678,17 @@ void App::projectsTab() {
     toolchainBanner();
     const bool busy = m_job.running();
     const std::vector<Project>& projects = m_catalog.projects();
-    const std::string newLabel = iconFont ? iconLabel(kIconAdd, tr("New Project")) : std::string(tr("+ New Project"));
     const std::string importLabel = iconLabel(kIconFolder, tr("Import..."));
 
     // Nothing in the list yet: say what to do instead of showing an empty table
     if (projects.empty()) {
-        const ImVec2 avail = ImGui::GetContentRegionAvail();
-        const char* title = tr("No projects yet");
-        const char* hint = tr("Make a new game, or import a folder that has mealkit.project.");
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + avail.y * 0.35f);
-        ImGui::SetCursorPosX((avail.x - ImGui::CalcTextSize(title).x) * 0.5f);
-        ImGui::TextUnformatted(title);
-        ImGui::SetCursorPosX((avail.x - ImGui::CalcTextSize(hint).x) * 0.5f);
-        ImGui::TextDisabled("%s", hint);
-        ImGui::Spacing();
-        const ImGuiStyle& style = ImGui::GetStyle();
-        const float buttons = ImGui::CalcTextSize(newLabel.c_str()).x + ImGui::CalcTextSize(importLabel.c_str()).x +
-                              style.FramePadding.x * 4 + style.ItemSpacing.x;
-        ImGui::SetCursorPosX((avail.x - buttons) * 0.5f);
-        ImGui::BeginDisabled(busy);
-        if (ImGui::Button(newLabel.c_str())) m_openNew = true;
-        ImGui::SameLine();
-        if (ImGui::Button(importLabel.c_str())) pickFolder(0);
-        ImGui::EndDisabled();
+        mkkit::emptyState(tr("Make a new game, or import a folder that has mealkit.project."), [&] {
+            ImGui::BeginDisabled(busy);
+            if (actionButton(kIconAdd, tr("New Project"), true)) m_openNew = true;
+            ImGui::SameLine();
+            if (actionButton(kIconFolder, tr("Import..."))) pickFolder(0);
+            ImGui::EndDisabled();
+        });
         return;
     }
 
@@ -725,15 +700,8 @@ void App::projectsTab() {
         else if (p.temp) ++temp;
     }
 
-    if (m_focusSearch) {
-        ImGui::SetKeyboardFocusHere();
-        m_focusSearch = false;
-    }
     int shown = 0;
     for (const Project& p : projects) shown += (containsNoCase(p.name, m_search) || containsNoCase(p.directory, m_search)) ? 1 : 0;
-    char countText[32] = {};
-    if (m_search[0]) std::snprintf(countText, sizeof(countText), "%d / %d", shown, static_cast<int>(projects.size()));
-    const std::string count = countText;
     const char* sorts[] = {tr("Recent"), tr("Name"), tr("Created")};
     const int sortColumns[] = {-1, 1, 3}; // m_sortColumn: -1 recent order, 1 name, 3 created
     const int sortIndex = m_sortColumn < 0 ? 0 : m_sortColumn == 1 ? 1 : 2;
@@ -741,7 +709,6 @@ void App::projectsTab() {
     float sortWidth = 0.0f;
     for (const char* label : sorts) sortWidth = std::max(sortWidth, ImGui::CalcTextSize(label).x);
     sortWidth += ImGui::GetFrameHeight() + style.FramePadding.x * 2;
-    const float countWidth = count.empty() ? 0.0f : ImGui::CalcTextSize(count.c_str()).x + style.ItemSpacing.x;
     // The page's actions end the search row (one toolbar line, docs/UX_REVIEW.md 3.1)
     float actionsWidth;
     {
@@ -749,13 +716,10 @@ void App::projectsTab() {
         actionsWidth = ImGui::CalcTextSize(iconLabel(kIconAdd, tr("New Project")).c_str()).x + ImGui::CalcTextSize(importLabel.c_str()).x +
                        style.FramePadding.x * 4 + style.ItemSpacing.x * 2;
     }
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - countWidth - sortWidth - actionsWidth - style.ItemSpacing.x);
-    ImGui::InputTextWithHint("##search", iconLabel(kIconSearch, trf("Search (%s)", m_shell.commands.shortcutOf("Search").c_str()).c_str()).c_str(), m_search, sizeof(m_search), ImGuiInputTextFlags_EscapeClearsAll);
-    if (!count.empty()) {
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("%s", count.c_str());
-    }
+    const std::string searchHint = iconLabel(kIconSearch, trf("Search (%s)", m_shell.commands.shortcutOf("Search").c_str()).c_str());
+    mkkit::searchField("##search", searchHint.c_str(), m_search, sizeof(m_search),
+                       {.shown = shown, .total = static_cast<int>(projects.size()), .focus = std::exchange(m_focusSearch, false),
+                        .width = ImGui::GetContentRegionAvail().x - sortWidth - actionsWidth - style.ItemSpacing.x});
     ImGui::SameLine();
     ImGui::SetNextItemWidth(sortWidth);
     if (ImGui::BeginCombo("##sort", sorts[sortIndex])) {
@@ -2080,19 +2044,7 @@ void App::newProjectPopup() {
 void App::statusBar() {
     ImGui::AlignTextToFramePadding(); // on the gutter like the editor status bar, no line above
     if (m_job.running()) {
-        // A turning arc and the time so far, so a long build reads as working rather than stuck
-        const float size = ImGui::GetTextLineHeight();
-        const ImVec2 pos = ImGui::GetCursorScreenPos();
-        const ImVec2 center(pos.x + size * 0.5f, pos.y + size * 0.5f);
-        const float start = static_cast<float>(ImGui::GetTime()) * 6.0f;
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->PathArcTo(center, size * 0.38f, start, start + 4.2f, 16);
-        draw->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark), ImDrawFlags_None, size * 0.14f);
-        ImGui::Dummy(ImVec2(size, size));
-        ImGui::SameLine();
-        ImGui::Text("%s...", m_job.label().c_str());
-        ImGui::SameLine();
-        ImGui::TextDisabled("(%ds)", static_cast<int>(m_job.seconds()));
+        mkkit::jobLine((m_job.label() + "...").c_str(), m_job.seconds());
         return;
     }
     if (m_statusError) ImGui::TextColored(theme::danger(), "%s", m_status.c_str());
