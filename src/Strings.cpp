@@ -222,7 +222,7 @@ constexpr mkkit::Translation kKorean[] = {
     {"Make a new game, or import a folder that has mealkit.project.", "새 게임을 만들거나, mealkit.project가 있는 폴더를 가져온다."},
     {"Remove Missing (%d)", "없는 프로젝트 빼기 (%d)"},
     {"Takes projects whose folder or mealkit.project is gone off the list (nothing is deleted).", "폴더나 mealkit.project가 없어진 프로젝트를 목록에서 뺀다 (아무것도 지우지 않는다)."},
-    {"Search (Ctrl+F)", "검색 (Ctrl+F)"},
+    {"Search (%s)", "검색 (%s)"},
     {"No projects match the search.", "맞는 프로젝트가 없다."},
     {"no mealkit.project", "mealkit.project 없음"},
     {"folder missing", "폴더 없음"},
@@ -231,6 +231,11 @@ constexpr mkkit::Translation kKorean[] = {
     {"%d project(s)", "프로젝트 %d개"},
     {"Install one from the list below, or unzip a tool into the folder above.", "아래 목록에서 설치하거나, 위 폴더에 도구 압축을 푼다."},
     {"Unzip a tool into the folder above, then press Refresh on the Projects tab.", "위 폴더에 도구 압축을 풀고 [프로젝트] 탭에서 [새로 고침]을 누른다."},
+    {"File", "파일"},
+    {"Edit", "편집"},
+    {"View", "보기"},
+    {"Open Project", "프로젝트 열기"},
+    {"Keyboard Shortcuts", "단축키"},
 };
 
 } // namespace

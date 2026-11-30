@@ -5,6 +5,7 @@
 #include "Theme.h"
 #include "ToolIcons.h"
 
+#include <mkkit/FuzzyMatch.h>
 #include <mkkit/Controls.h>
 #include <mkkit/Language.h>
 
@@ -88,7 +89,64 @@ std::pair<std::mutex*, std::string*> g_pickTarget;
 
 } // namespace
 
-void App::init(const std::string& extraEngine) {
+void App::buildCommands(const std::string& userDir) {
+    // The selected project, while its page is shown; the command line's palette has no row focus to ask
+    const auto selected = [this]() -> const Project* { return m_page == Page::Projects ? selectedProject() : nullptr; };
+    const auto idle = [this] { return !m_job.running(); };
+    const auto list = [this] { return m_listFocused; };
+    const auto onSelected = [selected, idle] { const Project* p = selected(); return p && p->valid && idle(); };
+    using namespace mkkit::keys;
+    m_shell.setup(&tr, userDir, iconFont, {
+        {.name = trn("New Project"), .chord = kNew, .enabled = idle, .run = [this] { m_openNew = true; }, .section = trn("File")},
+        {.name = trn("Import..."), .chord = kOpen, .enabled = idle, .run = [this] { pickFolder(0); }, .section = trn("File")},
+        {.name = trn("Settings"), .chord = kSettings, .run = [this] { m_openSettings = true; }, .section = trn("File")},
+        {.name = trn("Open in Editor"), .chord = ImGuiKey_Enter, .chord2 = ImGuiKey_KeypadEnter, .enabled = onSelected,
+         .run = [this, selected] { if (const Project* p = selected()) requestRow(p->directory, RowAction::Open); }, .section = trn("Edit"),
+         .keysApply = list},
+        {.name = trn("Rename"), .chord = kRename, .enabled = [this, selected, idle] { return selected() && idle() && canRename(*selected()); },
+         .run = [this, selected] { if (const Project* p = selected()) startRename(*p); }, .section = trn("Edit"), .keysApply = list},
+        {.name = trn("Remove from List"), .chord = kDelete, .enabled = [selected] { return selected() != nullptr; },
+         .run = [this, selected] { if (const Project* p = selected()) m_pendingRemove = p->directory; }, .section = trn("Edit"),
+         .keysApply = list},
+        {.name = trn("Show Folder"), .enabled = [selected] { const Project* p = selected(); return p && p->valid; },
+         .run = [selected] { if (const Project* p = selected()) SDL_OpenURL(("file:///" + p->directory).c_str()); }, .section = trn("Edit")},
+        {.name = trn("Copy Path"), .enabled = [selected] { return selected() != nullptr; },
+         .run = [selected] { if (const Project* p = selected()) SDL_SetClipboardText(p->directory.c_str()); }, .section = trn("Edit")},
+        {.name = trn("Search"), .chord = kFind, .run = [this] { m_page = Page::Projects, m_focusSearch = true; }, .section = trn("Edit"),
+         .flags = mkkit::kWhileTyping},
+        {.name = trn("Projects"), .chord = ImGuiMod_Ctrl | ImGuiKey_1, .run = [this] { m_page = Page::Projects; }, .section = trn("View")},
+        {.name = trn("Tools"), .chord = ImGuiMod_Ctrl | ImGuiKey_2, .run = [this] { m_page = Page::Tools; }, .section = trn("View")},
+        {.name = trn("Refresh"), .chord = kRefresh, .run = [this] { reload(); }, .section = trn("View")},
+    });
+}
+
+void App::paletteItems(const char* query, const mkkit::Palette::Add& add) {
+    if (!m_job.running())
+        for (const Project& p : m_catalog.projects()) {
+            if (!p.valid) continue;
+            const std::string directory = p.directory;
+            add(p.name, tr("Open Project"),
+                [this, directory] {
+                    m_page = Page::Projects;
+                    m_selected = directory;
+                    requestRow(directory, RowAction::Open);
+                },
+                mkkit::fuzzyScore(p.name, query));
+        }
+    for (const ToolRowView& row : toolRows()) {
+        if (!row.installed) continue;
+        const std::string name = row.name;
+        add(name, tr("Tools"),
+            [this, name] {
+                for (const ToolRowView& r : toolRows())
+                    if (r.name == name && r.installed) return launchTool(*r.installed, toolProject());
+            },
+            mkkit::fuzzyScore(name, query));
+    }
+}
+
+void App::init(const std::string& extraEngine, const std::string& userDir) {
+    buildCommands(userDir);
     m_extraEngine = extraEngine;
     Engine probe;
     if (!extraEngine.empty() && readEngine(extraEngine, probe)) m_catalog.addEngine(extraEngine);
@@ -307,14 +365,10 @@ bool App::managerUpdateAvailable() const {
 }
 
 void App::drawWindow() {
-    // Shortcuts: Ctrl+1/2 pages, Ctrl+N new project, Ctrl+, settings, F5 refresh (shown in the tooltips)
-    if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_1)) m_page = Page::Projects;
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_2)) m_page = Page::Tools;
-        if (!m_job.running() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_N)) m_openNew = true;
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Comma)) m_openSettings = true;
-        if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) reload();
-    }
+    // Not while a popup is open: it has the keys (the palette is one too, the kit leaves it alone)
+    m_shell.frame([this](const char* query, const mkkit::Palette::Add& add) { paletteItems(query, add); },
+                  ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));
+    m_listFocused = false;
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -373,7 +427,8 @@ void App::header() {
         const char* label;
         const char* key;
     };
-    const Item items[] = {{Page::Projects, kIconProjects, tr("Projects"), "Ctrl+1"}, {Page::Tools, kIconTools, tr("Tools"), "Ctrl+2"}};
+    const std::string projectsKeys = m_shell.commands.shortcutOf("Projects"), toolsKeys = m_shell.commands.shortcutOf("Tools");
+    const Item items[] = {{Page::Projects, kIconProjects, tr("Projects"), projectsKeys.c_str()}, {Page::Tools, kIconTools, tr("Tools"), toolsKeys.c_str()}};
     const ImGuiStyle& style = ImGui::GetStyle();
     float total = 0.0f;
     {
@@ -417,7 +472,7 @@ void App::header() {
 
     const float button = ImGui::GetFrameHeight();
     ImGui::SetCursorPos(ImVec2(ImGui::GetContentRegionMax().x - button, top + (height - button) * 0.5f));
-    if (iconButton(kIconSettings, tr("Settings"), false, "Ctrl+,")) m_openSettings = true;
+    if (iconButton(kIconSettings, tr("Settings"), false, m_shell.commands.shortcutOf("Settings").c_str())) m_openSettings = true;
     ImGui::SetCursorPosY(top + height + 4.0f * dpi);
 }
 
@@ -554,7 +609,7 @@ void App::movePopup() {
         close = true;
     }
     ImGui::SameLine();
-    if (actionButton(kIconCancel, tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) close = true;
+    if (actionButton(kIconCancel, tr("Cancel")) || mkkit::cancelPressed()) close = true;
     if (close) {
         m_confirmMoveFor.clear();
         ImGui::CloseCurrentPopup();
@@ -592,7 +647,7 @@ void App::renamePopup() {
         close = true;
     }
     ImGui::SameLine();
-    if (actionButton(kIconCancel, tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) close = true;
+    if (actionButton(kIconCancel, tr("Cancel")) || mkkit::cancelPressed()) close = true;
     if (close) {
         m_confirmRenameFor.clear();
         ImGui::CloseCurrentPopup();
@@ -602,7 +657,7 @@ void App::renamePopup() {
 
 void App::projectMenu(const Project& p, bool busy) {
     ImGui::BeginDisabled(busy || !p.valid);
-    if (ImGui::MenuItem(iconLabel(kIconLaunch, tr("Open in Editor")).c_str(), "Enter")) requestRow(p.directory, RowAction::Open);
+    if (ImGui::MenuItem(iconLabel(kIconLaunch, tr("Open in Editor")).c_str(), m_shell.commands.shortcutOf("Open in Editor").c_str())) requestRow(p.directory, RowAction::Open);
     ImGui::EndDisabled();
     openWithMenu(p, busy);
     ImGui::BeginDisabled(!p.valid);
@@ -610,7 +665,7 @@ void App::projectMenu(const Project& p, bool busy) {
     ImGui::EndDisabled();
     if (ImGui::MenuItem(iconLabel(kIconCopy, tr("Copy Path")).c_str())) SDL_SetClipboardText(p.directory.c_str());
     ImGui::BeginDisabled(busy || !canRename(p));
-    if (ImGui::MenuItem(iconLabel(kIconEdit, tr("Rename")).c_str(), "F2")) startRename(p);
+    if (ImGui::MenuItem(iconLabel(kIconEdit, tr("Rename")).c_str(), m_shell.commands.shortcutOf("Rename").c_str())) startRename(p);
     ImGui::EndDisabled();
     ImGui::BeginDisabled(busy || !canMove(p));
     if (ImGui::MenuItem(iconLabel(kIconFolder, tr("Move Folder...")).c_str())) pickFolder(5, p.directory);
@@ -629,7 +684,7 @@ void App::projectMenu(const Project& p, bool busy) {
         m_pendingFavorite = p.directory;
         m_pendingFavoriteOn = !p.favorite;
     }
-    if (ImGui::MenuItem(iconLabel(kIconRemove, tr("Remove from List")).c_str(), "Del")) m_pendingRemove = p.directory;
+    if (ImGui::MenuItem(iconLabel(kIconRemove, tr("Remove from List")).c_str(), m_shell.commands.shortcutOf("Remove from List").c_str())) m_pendingRemove = p.directory;
 }
 
 void App::projectsTab() {
@@ -670,7 +725,7 @@ void App::projectsTab() {
         else if (p.temp) ++temp;
     }
 
-    if (m_focusSearch || (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))) {
+    if (m_focusSearch) {
         ImGui::SetKeyboardFocusHere();
         m_focusSearch = false;
     }
@@ -695,7 +750,7 @@ void App::projectsTab() {
                        style.FramePadding.x * 4 + style.ItemSpacing.x * 2;
     }
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - countWidth - sortWidth - actionsWidth - style.ItemSpacing.x);
-    ImGui::InputTextWithHint("##search", iconLabel(kIconSearch, tr("Search (Ctrl+F)")).c_str(), m_search, sizeof(m_search), ImGuiInputTextFlags_EscapeClearsAll);
+    ImGui::InputTextWithHint("##search", iconLabel(kIconSearch, trf("Search (%s)", m_shell.commands.shortcutOf("Search").c_str()).c_str()).c_str(), m_search, sizeof(m_search), ImGuiInputTextFlags_EscapeClearsAll);
     if (!count.empty()) {
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
@@ -716,7 +771,7 @@ void App::projectsTab() {
     ImGui::BeginDisabled(busy);
     if (actionButton(kIconFolder, tr("Import..."), false, tr("Add a folder that has mealkit.project to the list."))) pickFolder(0);
     ImGui::SameLine();
-    if (actionButton(kIconAdd, tr("New Project"), true, "Ctrl+N")) m_openNew = true;
+    if (actionButton(kIconAdd, tr("New Project"), true, m_shell.commands.shortcutOf("New Project").c_str())) m_openNew = true;
     ImGui::EndDisabled();
     ImGui::Dummy(ImVec2(0, 2.0f));
     if (missing + temp > 0 && !m_search[0]) {
@@ -861,10 +916,7 @@ void App::projectList(bool busy) {
         // Keyboard: the selection follows the arrow keys, Enter opens, Delete takes it off the list
         if (ImGui::IsItemFocused() && !typing) {
             if (ImGui::GetIO().NavVisible && !isSelected) m_selected = p.directory;
-            if (p.valid && !busy && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
-                requestRow(p.directory, RowAction::Open);
-            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) m_pendingRemove = p.directory;
-            if (!busy && ImGui::IsKeyPressed(ImGuiKey_F2, false)) startRename(p);
+            m_listFocused = true; // Enter, Delete and F2 (buildCommands)
         }
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m_selected = p.directory;
         if (ImGui::BeginPopupContextItem("##menu")) {
@@ -1024,7 +1076,7 @@ void App::projectList(bool busy) {
                     m_confirmRenameTo = m_renameText;
                 }
                 m_renaming.clear();
-            } else if (ImGui::IsKeyPressed(ImGuiKey_Escape) || (wasActive && !m_renameActive)) {
+            } else if (mkkit::cancelPressed() || (wasActive && !m_renameActive)) {
                 m_renaming.clear();
             }
         } else if (isSelected && canRename(p) && !busy) {
@@ -1432,7 +1484,7 @@ void App::toolsTab() {
             close = true;
         }
         ImGui::SameLine();
-        if (actionButton(kIconCancel, tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) close = true;
+        if (actionButton(kIconCancel, tr("Cancel")) || mkkit::cancelPressed()) close = true;
         if (close) {
             m_confirmUninstall.clear();
             ImGui::CloseCurrentPopup();
@@ -2005,7 +2057,7 @@ void App::newProjectPopup() {
     else ImGui::NewLine();
     ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - buttons);
     ImGui::BeginDisabled(!canCreate);
-    const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
+    const bool enter = mkkit::confirmPressed();
     if ((actionButton(kIconAdd, tr("Create Project"), true) || enter) && canCreate) {
         saveProjectLocation(m_newLocation);
         const Engine& engine = engines[m_newEngine];
@@ -2021,7 +2073,7 @@ void App::newProjectPopup() {
         close = true;
     }
     ImGui::EndDisabled();
-    if (close || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (close || mkkit::cancelPressed()) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 
@@ -2081,7 +2133,7 @@ void App::settingsPopup() {
         ImGui::TextUnformatted(tr("Settings"));
     }
     ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
-    if (iconButton(kIconCancel, tr("Close"), false, "Esc") || (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput))
+    if (iconButton(kIconCancel, tr("Close"), false, "Esc") || (mkkit::cancelPressed() && !ImGui::GetIO().WantTextInput))
         ImGui::CloseCurrentPopup();
     ImGui::Spacing();
 
@@ -2179,6 +2231,12 @@ void App::generalSettings() {
     ImGui::TextDisabled("%s", userDirectory().c_str());
     ImGui::SameLine();
     if (iconButton(kIconFolderOpen, tr("Show Folder"), true)) SDL_OpenURL(("file:///" + userDirectory()).c_str());
+    // No glyph of its own: words (engine docs/TOOL_DESIGN.md section 1)
+    if (ImGui::Button(tr("Keyboard Shortcuts"))) {
+        m_shell.showShortcuts();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SetItemTooltip("%s", m_shell.commands.shortcutOf("Keyboard Shortcuts").c_str());
 }
 
 // Tools of the release index made for this engine's MINOR and this Manager's protocol, not installed at that version yet (newest per name)
@@ -2244,7 +2302,7 @@ void App::engineInstallPopup() {
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (actionButton(kIconCancel, tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) close = true;
+    if (actionButton(kIconCancel, tr("Cancel")) || mkkit::cancelPressed()) close = true;
     if (close) {
         m_engineTools.clear();
         ImGui::CloseCurrentPopup();

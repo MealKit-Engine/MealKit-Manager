@@ -6,6 +6,7 @@
 #include "Job.h"
 
 #include <mkcontract/Modules.h>
+#include <mkkit/Shell.h>
 
 #include <map>
 #include <mutex>
@@ -56,7 +57,8 @@ public:
     ~App();
     bool quitRequested = false; // after an update started the new Manager
 
-    void init(const std::string& extraEngine);
+    void init(const std::string& extraEngine, const std::string& userDir);
+    mkkit::Shell& shell() { return m_shell; } // command line --command, --palette
     void frame();
     const Catalog& catalog() const { return m_catalog; }
     // Start with the settings' Engines page open (--engines) or on the Tools page (--tools): screen checks
@@ -72,6 +74,11 @@ public:
 private:
     enum class Page { Projects, Tools };
     Page m_page = Page::Projects;
+    // Commands: shortcuts, palette and the shortcuts window (engine docs/TOOL_DESIGN.md section 4 "Commands")
+    void buildCommands(const std::string& userDir);
+    void paletteItems(const char* query, const mkkit::Palette::Add& add);
+    mkkit::Shell m_shell;
+    bool m_listFocused = false; // Enter, Delete and F2 act on the focused project list
     void header();
     // Settings (a modal: General, Engines). Occasional things live here instead of pages
     enum class SettingsPage { General, Engines };

@@ -49,6 +49,8 @@ MealKitManager --uninstall [--yes]                      remove the installed Man
 MealKitManager --frames N --capture shot.png            draw N frames, save the last one, quit
 ```
 
+Every action is in one command table: Ctrl+P opens the command palette, F1 lists the shortcuts (click one to change it; kept in `shortcuts.txt` in the app's folder), and `--command <name>` / `--palette <text>` drive them from the command line.
+
 ## Working on it
 
 - It doesn't link the engine: it talks to the engine, the editor and the tools only through files and command lines, and calls the engine's own scripts (`tools\new_project.ps1`, `upgrade_project.ps1`, `build.bat`) as they are. A feature those scripts lack is built in the engine first.

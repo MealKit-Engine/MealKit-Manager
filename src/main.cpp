@@ -323,7 +323,8 @@ int main(int argc, char** argv) {
         app.window = host.window;
         app.iconFont = host.iconFont;
         app.renderer = host.renderer;
-        app.init(engine);
+        app.init(engine, common.userDir("MealKit Manager"));
+        app.shell().commandLine(common.commands, common.palette ? common.palette->c_str() : nullptr);
         if (!common.lang.empty()) mkmanager::setLanguage(common.lang);
         if (enginesTab) app.showEngines();
         if (toolsTab) app.showToolsPage();
