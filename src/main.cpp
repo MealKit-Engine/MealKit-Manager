@@ -14,6 +14,9 @@
 #include <mkcontract/Files.h>
 #include <mkcontract/User.h>
 
+#include <mkkit/Caption.h>
+#include <mkkit/Style.h>
+
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <imgui.h>
@@ -27,113 +30,12 @@
 #include <string>
 #if defined(_WIN32)
 #include <process.h> // _getpid (--uninstall)
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <dwmapi.h>
 #else
 #include <unistd.h>
 #define _getpid getpid
 #endif
 
 namespace {
-
-// The MealKit editor's look (module-debug ImGuiLayer.cpp applyStyle), copied since the Manager doesn't link the engine.
-// Keep the two in step: neutral dark layers, panels on a darker gutter, the accent color only for selection and active states.
-void applyEditorStyle(float scale) {
-    namespace theme = mkmanager::theme;
-    ImGui::StyleColorsDark();
-    ImGuiStyle& s = ImGui::GetStyle();
-    // Spectrum 2 shape: 8 px fields, 10 px cards and popups, pill buttons (App pushes kPillRounding), 4 px grid
-    s.WindowRounding = theme::kCardRounding;
-    s.ChildRounding = theme::kCardRounding;
-    s.PopupRounding = theme::kCardRounding;
-    s.FrameRounding = theme::kFieldRounding;
-    s.GrabRounding = 4.0f;
-    s.TabRounding = theme::kFieldRounding;
-    s.ScrollbarRounding = 6.0f;
-    s.ScrollbarSize = 10.0f;
-    s.WindowBorderSize = 0.0f; // the Manager's one window fills the OS window
-    s.ChildBorderSize = 0.0f;  // S2 separates layers by color, not outlines
-    s.PopupBorderSize = 1.0f;
-    s.FrameBorderSize = 0.0f;
-    s.TabBarBorderSize = 0.0f;
-    s.TabBarOverlineSize = 0.0f;
-    s.WindowPadding = ImVec2(24.0f, 20.0f);
-    s.FramePadding = ImVec2(14.0f, 8.0f);
-    s.ItemSpacing = ImVec2(8.0f, 8.0f);
-    s.ItemInnerSpacing = ImVec2(8.0f, 4.0f);
-    s.CellPadding = ImVec2(10.0f, 8.0f);
-    s.IndentSpacing = 16.0f;
-    s.SeparatorTextBorderSize = 1.0f;
-    s.SeparatorTextPadding = ImVec2(0.0f, 4.0f);
-    const auto gray = theme::gray;
-    const ImVec4 clear(0.0f, 0.0f, 0.0f, 0.0f);
-    ImVec4* c = s.Colors;
-    c[ImGuiCol_Text] = gray(12);
-    c[ImGuiCol_TextDisabled] = gray(11); // secondary text: dates, hints
-    c[ImGuiCol_TextSelectedBg] = theme::rgb(0x3B63FB, 0.45f);
-    c[ImGuiCol_WindowBg] = gray(1); // App draws each page on a layer-1 child
-    c[ImGuiCol_ChildBg] = gray(2);
-    c[ImGuiCol_PopupBg] = gray(3);
-    c[ImGuiCol_Border] = gray(6);
-    c[ImGuiCol_BorderShadow] = clear;
-    c[ImGuiCol_MenuBarBg] = gray(1);
-    c[ImGuiCol_TitleBg] = gray(1);
-    c[ImGuiCol_TitleBgActive] = gray(1);
-    c[ImGuiCol_TitleBgCollapsed] = gray(1);
-    // Hover is one neutral step up, selected one more; the accent fills only the primary button and selection marks
-    c[ImGuiCol_FrameBg] = gray(4); // fields and buttons share a step, so a combo and its arrow read as one control
-    c[ImGuiCol_FrameBgHovered] = gray(5);
-    c[ImGuiCol_FrameBgActive] = gray(6);
-    c[ImGuiCol_Header] = gray(5);
-    c[ImGuiCol_HeaderHovered] = gray(4);
-    c[ImGuiCol_HeaderActive] = gray(6);
-    c[ImGuiCol_Button] = gray(4);
-    c[ImGuiCol_ButtonHovered] = gray(6);
-    c[ImGuiCol_ButtonActive] = gray(7);
-    c[ImGuiCol_CheckMark] = theme::accent();
-    c[ImGuiCol_SliderGrab] = gray(9);
-    c[ImGuiCol_SliderGrabActive] = theme::accent();
-    c[ImGuiCol_Separator] = gray(5);
-    c[ImGuiCol_SeparatorHovered] = theme::focus();
-    c[ImGuiCol_SeparatorActive] = theme::accent();
-    c[ImGuiCol_ResizeGrip] = clear;
-    c[ImGuiCol_ResizeGripHovered] = theme::focus();
-    c[ImGuiCol_ResizeGripActive] = theme::accent();
-    c[ImGuiCol_ScrollbarBg] = clear;
-    c[ImGuiCol_ScrollbarGrab] = gray(6);
-    c[ImGuiCol_ScrollbarGrabHovered] = gray(7);
-    c[ImGuiCol_ScrollbarGrabActive] = gray(8);
-    c[ImGuiCol_Tab] = clear;
-    c[ImGuiCol_TabHovered] = gray(4);
-    c[ImGuiCol_TabSelected] = gray(2);
-    c[ImGuiCol_TabSelectedOverline] = clear;
-    c[ImGuiCol_TabDimmed] = clear;
-    c[ImGuiCol_TabDimmedSelected] = gray(2);
-    c[ImGuiCol_TabDimmedSelectedOverline] = clear;
-    c[ImGuiCol_TableHeaderBg] = clear; // S2 tables: quiet header text over a line, no filled band
-    c[ImGuiCol_TableBorderStrong] = gray(6);
-    c[ImGuiCol_TableBorderLight] = gray(5);
-    c[ImGuiCol_TableRowBgAlt] = clear;
-    c[ImGuiCol_NavCursor] = theme::focus();
-    s.ScaleAllSizes(scale);
-    s.FontScaleDpi = scale;
-}
-
-// Dark title bar in the editor's caption color (editor kEditorCaptionColor 0x111113, gray 1 = the gutter). Ignored where Windows doesn't support it
-void applyEditorCaption(SDL_Window* window) {
-#if defined(_WIN32)
-    HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-    if (!hwnd) return;
-    const BOOL dark = TRUE;
-    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-    const COLORREF caption = RGB(0x11, 0x11, 0x11); // theme gray 1
-    DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
-#else
-    (void)window;
-#endif
-}
 
 // One weight: a system font + a Korean font + the icon font merged (ImGui's default vector font if none).
 // Returns the font, or null when the latin file is missing; iconFont tells whether icons were merged
@@ -492,8 +394,8 @@ int main(int argc, char** argv) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; // a single window, so there's no layout to save
-    applyEditorStyle(scale);
-    applyEditorCaption(window);
+    mkkit::applyStyle(scale, mkkit::Screen::Occasional);
+    mkkit::applyDarkCaption(window);
     const bool iconFont = loadFonts(mkmanager::theme::kBody);
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);

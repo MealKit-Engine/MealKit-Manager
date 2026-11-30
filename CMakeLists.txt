@@ -26,17 +26,19 @@ target_link_libraries(mkmanager_imgui PUBLIC SDL3::SDL3-static)
 set(MKCONTRACT_BUILD_TESTS OFF)
 add_subdirectory(third_party/mkcontract)
 
+# Tool kit (MkKit, copied into third_party/mkkit with that repo's tools/vendor.ps1): look, widgets, language, window shell
+set(MKKIT_IMGUI_TARGET mkmanager_imgui)
+set(MKKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mkkit" CACHE PATH "MkKit sources (a checkout while working on both)")
+add_subdirectory(${MKKIT_DIR} ${CMAKE_CURRENT_BINARY_DIR}/mkkit)
+
 # Data layer (no window, used by tests)
 add_library(mkmanager_core STATIC src/Catalog.h src/Catalog.cpp src/Strings.h src/Strings.cpp)
 target_include_directories(mkmanager_core PUBLIC src)
-target_link_libraries(mkmanager_core PUBLIC mkcontract)
+target_link_libraries(mkmanager_core PUBLIC mkcontract mkkit_strings)
 target_compile_features(mkmanager_core PUBLIC cxx_std_20)
 
 add_executable(MealKitManager WIN32 src/main.cpp src/App.h src/App.cpp src/Job.h src/Job.cpp)
-target_link_libraries(MealKitManager PRIVATE mkmanager_core mkmanager_imgui SDL3::SDL3-static)
-if(WIN32)
-    target_link_libraries(MealKitManager PRIVATE dwmapi) # editor-colored title bar
-endif()
+target_link_libraries(MealKitManager PRIVATE mkmanager_core mkmanager_imgui mkkit SDL3::SDL3-static)
 target_compile_definitions(MealKitManager PRIVATE MKMANAGER_VERSION="${PROJECT_VERSION}")
 
 foreach(target mkmanager_core MealKitManager)

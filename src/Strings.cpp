@@ -1,19 +1,10 @@
 #include "Strings.h"
 
-#include <cstdarg>
-#include <cstdio>
-#include <cstring>
-
 namespace mkmanager {
 namespace {
 
-struct Pair {
-    const char* en;
-    const char* ko;
-};
-
 // When new text is shown on screen, add its Korean here (tests/CatalogTests.cpp checks that all tr text in App.cpp exists)
-constexpr Pair kKorean[] = {
+constexpr mkkit::Translation kKorean[] = {
     {"Tools for this engine can come along:", "이 엔진용 도구도 같이 설치할 수 있어요:"},
     {"Total %.0f MB", "합계 %.0f MB"},
     {"%d update(s)", "업데이트 %d개"},
@@ -242,27 +233,8 @@ constexpr Pair kKorean[] = {
     {"Unzip a tool into the folder above, then press Refresh on the Projects tab.", "위 폴더에 도구 압축을 풀고 [프로젝트] 탭에서 [새로 고침]을 누른다."},
 };
 
-bool g_korean = true;
-
 } // namespace
 
-void setLanguage(const std::string& language) { g_korean = language != "en"; }
-const char* currentLanguage() { return g_korean ? "ko" : "en"; }
-
-const char* tr(const char* english) {
-    if (!g_korean) return english;
-    for (const Pair& p : kKorean)
-        if (std::strcmp(p.en, english) == 0) return p.ko;
-    return english;
-}
-
-std::string trf(const char* english, ...) {
-    char buffer[1024];
-    va_list args;
-    va_start(args, english);
-    std::vsnprintf(buffer, sizeof(buffer), tr(english), args);
-    va_end(args);
-    return buffer;
-}
+const mkkit::Strings kStrings(kKorean);
 
 } // namespace mkmanager
