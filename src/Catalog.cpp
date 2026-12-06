@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -267,6 +268,33 @@ std::string releaseIndex() {
 
 std::string enginesRoot() { return joinPath(userDirectory(), "engines"); }
 
+long long projectModified(const std::string& directory) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path root(std::u8string(directory.begin(), directory.end()));
+    fs::file_time_type newest = fs::file_time_type::min();
+    auto consider = [&](const fs::path& path) {
+        const fs::file_time_type t = fs::last_write_time(path, ec);
+        if (!ec && t > newest) newest = t;
+    };
+    auto skipped = [](const fs::path& path) {
+        const std::string name = path.filename().string();
+        return name.empty() || name[0] == '.' || name == "build" || name == "export" || name == "out";
+    };
+    consider(root / "mealkit.project");
+    int budget = 4000; // a huge folder doesn't stall the list
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end && budget > 0; it.increment(ec), --budget) {
+        if (skipped(it->path())) continue;
+        consider(it->path());
+        if (!it->is_directory(ec)) continue;
+        for (fs::directory_iterator sub(it->path(), ec); !ec && sub != end && budget > 0; sub.increment(ec), --budget) consider(sub->path());
+        ec.clear();
+    }
+    if (newest == fs::file_time_type::min()) return 0;
+    const auto system = std::chrono::time_point_cast<std::chrono::seconds>(newest - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+    return static_cast<long long>(system.time_since_epoch().count());
+}
+
 bool readProject(const std::string& directory, Project& out) {
     out = Project{};
     out.directory = normalizeDirectory(directory);
@@ -278,6 +306,7 @@ bool readProject(const std::string& directory, Project& out) {
     out.created = readKey(file, "created");
     out.icon = readKey(file, "icon"); // blank: icon.png
     out.valid = !out.name.empty();
+    if (out.valid) out.modified = projectModified(out.directory);
     return out.valid;
 }
 

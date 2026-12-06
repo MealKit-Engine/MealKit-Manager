@@ -44,11 +44,15 @@ struct Project {
     std::string engine;        // engine line of mealkit.project (blank if absent: the engine repo itself or a sample inside it)
     std::string engineVersion; // engine version that created or upgraded the project
     std::string created;
+    long long modified = 0;    // newest change in the folder (unix seconds; projectModified), 0 if unknown
     std::string icon;          // mealkit.project "icon" (relative path; blank = icon.png)
     bool valid = false;        // the folder has mealkit.project with a name
     bool favorite = false;
     bool temp = false;         // inside %TEMP% (isTempFolder): kept out of the way in the list
 };
+
+// Newest write time among mealkit.project and the files two levels down (build/, export/ and dot folders skipped), unix seconds
+long long projectModified(const std::string& directory);
 
 struct Engine {
     std::string directory;

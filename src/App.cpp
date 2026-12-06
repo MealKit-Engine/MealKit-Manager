@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 
 #include <mkcontract/User.h>
@@ -85,6 +86,15 @@ void SDLCALL onFolderPicked(void* userdata, const char* const* filelist, int) {
     auto* target = static_cast<std::pair<std::mutex*, std::string*>*>(userdata);
     std::lock_guard<std::mutex> lock(*target->first);
     *target->second = (filelist && filelist[0]) ? filelist[0] : "";
+}
+
+// A dialog keeps the roomy padding of the page; the style's own padding is the tight one of tooltips and menus
+bool beginDialog(const char* id, ImGuiWindowFlags flags) {
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f * dpi, 16.0f * dpi));
+    const bool open = ImGui::BeginPopupModal(id, nullptr, flags);
+    ImGui::PopStyleVar();
+    return open;
 }
 
 std::pair<std::mutex*, std::string*> g_pickTarget;
@@ -375,21 +385,33 @@ void App::drawWindow() {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
+    // The top bar sits flush on the window edge like the other tools' menu bars; the page fills the rest
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     ImGui::Begin("##manager", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
-    // Header and status strip on the gutter (WindowBg), the page on a panel (ChildBg), like the editor's panels
+    ImGui::PopStyleVar(2);
     header();
     const bool strip = statusVisible();
-    const float stripHeight = strip ? ImGui::GetFrameHeightWithSpacing() : 0.0f;
-    if (ImGui::BeginChild("##page", ImVec2(0, -stripHeight), ImGuiChildFlags_AlwaysUseWindowPadding)) {
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const float stripHeight = strip ? ImGui::GetFrameHeightWithSpacing() + 4.0f * dpi : 0.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * dpi, 12.0f * dpi));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * dpi, 8.0f * dpi));
+    const bool page = ImGui::BeginChild("##page", ImVec2(0, -stripHeight), ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar(3);
+    if (page) {
         switch (m_page) {
         case Page::Projects: projectsTab(); break;
         case Page::Tools: toolsTab(); break;
         }
     }
     ImGui::EndChild();
-    if (strip) statusBar();
+    if (strip) {
+        ImGui::SetCursorPos(ImVec2(12.0f * dpi, ImGui::GetCursorPosY() + 2.0f * dpi));
+        statusBar();
+    }
     newProjectPopup();
     settingsPopup();
     engineInstallPopup();
@@ -398,84 +420,95 @@ void App::drawWindow() {
     ImGui::End();
 }
 
-// Header: the app name (version in its tooltip), the Projects | Tools switch, and settings on the right
+// Top bar (one menu-bar height, like the other tools): logo and name (About, opens the MealKit Engine page), the Projects | Tools
+// tabs, settings on the right
 void App::header() {
     const float dpi = ImGui::GetStyle().FontScaleDpi;
-    const float height = ImGui::GetFrameHeight() + 8.0f * dpi;
-    const float top = ImGui::GetCursorPosY();
-    {
-        theme::FontScope font(theme::kSubtitle, true);
-        ImGui::SetCursorPosY(top + (height - ImGui::GetTextLineHeight()) * 0.5f);
-        ImGui::TextUnformatted("MealKit");
-    }
-    // A newer Manager: a dot after the name, and the name opens Settings > General where [Update and Restart] is (docs/UX_REVIEW.md 3.3)
-    if (managerUpdateAvailable()) {
-        const ImVec2 nameMax = ImGui::GetItemRectMax(), nameMin = ImGui::GetItemRectMin();
-        ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(nameMax.x + 7.0f * dpi, nameMin.y + 6.0f * dpi), 3.5f * dpi, ImGui::GetColorU32(theme::accent()));
-        ImGui::SetCursorScreenPos(nameMin);
-        if (ImGui::InvisibleButton("##update", ImVec2(nameMax.x - nameMin.x + 12.0f * dpi, nameMax.y - nameMin.y))) {
-            m_settingsPage = SettingsPage::General;
-            m_openSettings = true;
-        }
-        ImGui::SetItemTooltip("%s", trf("MealKit Manager %s is available.", m_managerRelease.version.c_str()).c_str());
-    } else {
-        ImGui::SetItemTooltip("MealKit Manager %s\n%s", MKMANAGER_VERSION, userDirectory().c_str());
-    }
+    const float height = ImGui::GetFrameHeight() + 6.0f * dpi;
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), ImGui::GetColorU32(theme::gray(1)));
 
-    // Segmented switch: a gray 3 pill holding two buttons, the current one gray 5
-    struct Item {
-        Page page;
-        const char* glyph;
-        const char* label;
-        const char* key;
-    };
-    const std::string projectsKeys = m_shell.commands.shortcutOf("Projects"), toolsKeys = m_shell.commands.shortcutOf("Tools");
-    const Item items[] = {{Page::Projects, kIconProjects, tr("Projects"), projectsKeys.c_str()}, {Page::Tools, kIconTools, tr("Tools"), toolsKeys.c_str()}};
-    const ImGuiStyle& style = ImGui::GetStyle();
-    float total = 0.0f;
+    // Logo + "MealKit Manager"
+    const float inset = 12.0f * dpi;
+    const float logo = height - 12.0f * dpi;
+    const char* title = "MealKit Manager";
+    float titleWidth;
     {
         theme::FontScope font(theme::kBody, true);
-        for (const Item& item : items) total += ImGui::CalcTextSize(iconLabel(item.glyph, item.label).c_str()).x + style.FramePadding.x * 4;
+        titleWidth = ImGui::CalcTextSize(title).x;
     }
-    const float pad = 3.0f * dpi;
-    ImGui::SameLine((ImGui::GetContentRegionMax().x - total) * 0.5f);
-    ImGui::SetCursorPosY(top + (height - ImGui::GetFrameHeight()) * 0.5f);
-    const ImVec2 pos = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(pos.x - pad, pos.y - pad), ImVec2(pos.x + total + pad, pos.y + ImGui::GetFrameHeight() + pad),
-                                              ImGui::GetColorU32(theme::gray(3)), theme::kPillRounding);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, theme::kPillRounding);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style.FramePadding.x * 2, style.FramePadding.y));
-    float x = pos.x;
+    const ImVec2 aboutMin(origin.x + inset - 4.0f * dpi, origin.y + 3.0f * dpi);
+    const ImVec2 aboutSize(logo + 8.0f * dpi + titleWidth + 8.0f * dpi, height - 6.0f * dpi);
+    ImGui::SetCursorScreenPos(aboutMin);
+    if (ImGui::InvisibleButton("##about", aboutSize)) SDL_OpenURL("https://github.com/MealKit-Engine/");
+    if (ImGui::IsItemHovered()) {
+        draw->AddRectFilled(aboutMin, ImVec2(aboutMin.x + aboutSize.x, aboutMin.y + aboutSize.y), ImGui::GetColorU32(theme::gray(3)), theme::kFieldRounding);
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    }
+    ImGui::SetItemTooltip("%s", tr("About MealKit Engine"));
+    if (SDL_Texture* texture = logoTexture()) {
+        const ImVec2 at(origin.x + inset, origin.y + (height - logo) * 0.5f);
+        draw->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(texture)), at, ImVec2(at.x + logo, at.y + logo));
+    }
+    float x = origin.x + inset + logo + 8.0f * dpi;
+    {
+        theme::FontScope font(theme::kBody, true);
+        draw->AddText(ImVec2(x, origin.y + (height - ImGui::GetTextLineHeight()) * 0.5f), ImGui::GetColorU32(theme::gray(12)), title);
+    }
+    x += titleWidth + 28.0f * dpi;
+
+    // Tabs: plain text, the current one in strong text over the accent underline (the suite's tab look)
+    struct Item {
+        Page page;
+        const char* label;
+        std::string keys;
+    };
+    const Item items[] = {{Page::Projects, tr("Projects"), m_shell.commands.shortcutOf("Projects")}, {Page::Tools, tr("Tools"), m_shell.commands.shortcutOf("Tools")}};
     for (const Item& item : items) {
         const bool current = m_page == item.page;
-        ImGui::SetCursorScreenPos(ImVec2(x, pos.y)); // explicit: SameLine would drop the second button to the text baseline
-        ImGui::PushStyleColor(ImGuiCol_Button, current ? theme::gray(5) : ImVec4(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, current ? theme::gray(5) : theme::gray(4));
-        ImGui::PushStyleColor(ImGuiCol_Text, current ? theme::gray(12) : theme::gray(11));
-        bool pressed;
-        {
-            theme::FontScope font(theme::kBody, true);
-            pressed = ImGui::Button((iconLabel(item.glyph, item.label) + "##" + item.key).c_str());
-        }
-        ImGui::PopStyleColor(3);
-        ImGui::SetItemTooltip("%s", item.key);
-        if (pressed) m_page = item.page;
-        x = ImGui::GetItemRectMax().x;
+        const float padX = 10.0f * dpi;
+        const ImVec2 text = ImGui::CalcTextSize(item.label);
+        const ImVec2 min(x, origin.y), size(text.x + padX * 2, height);
+        ImGui::SetCursorScreenPos(min);
+        ImGui::PushID(item.label);
+        if (ImGui::InvisibleButton("##tab", size)) m_page = item.page;
+        const bool hovered = ImGui::IsItemHovered();
+        ImGui::PopID();
+        if (!item.keys.empty()) ImGui::SetItemTooltip("%s", item.keys.c_str());
+        if (hovered && !current) draw->AddRectFilled(ImVec2(min.x, min.y + 3.0f * dpi), ImVec2(min.x + size.x, min.y + size.y - 3.0f * dpi), ImGui::GetColorU32(theme::gray(3)), theme::kFieldRounding);
+        draw->AddText(ImVec2(min.x + padX, min.y + (height - text.y) * 0.5f),
+                      ImGui::GetColorU32(current ? mkkit::textStrong() : theme::gray(11)), item.label);
+        if (current) draw->AddRectFilled(ImVec2(min.x + padX * 0.5f, min.y + height - 2.0f * dpi), ImVec2(min.x + size.x - padX * 0.5f, min.y + height), ImGui::GetColorU32(theme::accent()));
         if (item.page == Page::Tools) { // a dot while a tool update waits (docs/UX_REVIEW.md 3.6)
             bool update = false;
             for (const ToolRowView& row : toolRows()) update |= toolUpdatable(row);
-            if (update)
-                ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(x - 10.0f * dpi, ImGui::GetItemRectMin().y + 7.0f * dpi), 3.5f * dpi,
-                                                            ImGui::GetColorU32(theme::accent()));
+            if (update) draw->AddCircleFilled(ImVec2(min.x + size.x - 4.0f * dpi, min.y + height * 0.5f - 6.0f * dpi), 3.0f * dpi, ImGui::GetColorU32(theme::accent()));
         }
+        x += size.x + 2.0f * dpi;
     }
-    ImGui::PopStyleVar(3);
 
-    const float button = ImGui::GetFrameHeight();
-    ImGui::SetCursorPos(ImVec2(ImGui::GetContentRegionMax().x - button, top + (height - button) * 0.5f));
-    if (iconButton(kIconSettings, tr("Settings"), false, m_shell.commands.shortcutOf("Settings").c_str())) m_openSettings = true;
-    ImGui::SetCursorPosY(top + height + 4.0f * dpi);
+    // Settings: the tooltip is only its shortcut; a dot while a newer Manager waits (Settings > General has [Update and Restart])
+    const float button = height - 6.0f * dpi;
+    const ImVec2 gear(origin.x + width - inset - button + 4.0f * dpi, origin.y + 3.0f * dpi);
+    ImGui::SetCursorScreenPos(gear);
+    if (ImGui::InvisibleButton("##settings", ImVec2(button, button))) {
+        if (managerUpdateAvailable()) m_settingsPage = SettingsPage::General;
+        m_openSettings = true;
+    }
+    if (ImGui::IsItemHovered()) draw->AddRectFilled(gear, ImVec2(gear.x + button, gear.y + button), ImGui::GetColorU32(theme::gray(3)), theme::kFieldRounding);
+    const std::string settingsKeys = m_shell.commands.shortcutOf("Settings");
+    if (managerUpdateAvailable()) ImGui::SetItemTooltip("%s\n%s", settingsKeys.c_str(), trf("MealKit Manager %s is available.", m_managerRelease.version.c_str()).c_str());
+    else ImGui::SetItemTooltip("%s", settingsKeys.c_str());
+    {
+        const char* glyph = iconFont ? kIconSettings : "*";
+        const ImVec2 g = ImGui::CalcTextSize(glyph);
+        draw->AddText(ImVec2(gear.x + (button - g.x) * 0.5f, gear.y + (button - g.y) * 0.5f), ImGui::GetColorU32(theme::gray(11)), glyph);
+    }
+    if (managerUpdateAvailable()) draw->AddCircleFilled(ImVec2(gear.x + button - 5.0f * dpi, gear.y + 5.0f * dpi), 3.0f * dpi, ImGui::GetColorU32(theme::accent()));
+
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + height));
 }
 
 void App::pageTitle(const char* title) {
@@ -570,7 +603,7 @@ bool App::canMove(const Project& p) const {
 
 void App::movePopup() {
     if (!m_confirmMoveFor.empty() && !ImGui::IsPopupOpen("##move")) ImGui::OpenPopup("##move");
-    if (!ImGui::BeginPopupModal("##move", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) return;
+    if (!beginDialog("##move", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) return;
     const Project* project = nullptr;
     for (const Project& p : m_catalog.projects())
         if (sameDirectory(p.directory, m_confirmMoveFor)) project = &p;
@@ -614,7 +647,7 @@ void App::startRename(const Project& p) {
 
 void App::renamePopup() {
     if (!m_confirmRenameFor.empty() && !ImGui::IsPopupOpen("##rename")) ImGui::OpenPopup("##rename");
-    if (!ImGui::BeginPopupModal("##rename", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) return;
+    if (!beginDialog("##rename", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) return;
     const Project* project = nullptr;
     for (const Project& p : m_catalog.projects())
         if (sameDirectory(p.directory, m_confirmRenameFor)) project = &p;
@@ -642,26 +675,31 @@ void App::renamePopup() {
     ImGui::EndPopup();
 }
 
+// Grouped by what the actions touch: opening | the folder on disk | the project's name and place | its icon | the list
 void App::projectMenu(const Project& p, bool busy) {
     ImGui::BeginDisabled(busy || !p.valid);
-    if (ImGui::MenuItem(iconLabel(kIconLaunch, tr("Open in Editor")).c_str(), m_shell.commands.shortcutOf("Open in Editor").c_str())) requestRow(p.directory, RowAction::Open);
+    if (ImGui::MenuItem(tr("Open in Editor"), m_shell.commands.shortcutOf("Open in Editor").c_str())) requestRow(p.directory, RowAction::Open);
     ImGui::EndDisabled();
     openWithMenu(p, busy);
+    ImGui::Separator();
     ImGui::BeginDisabled(!p.valid);
-    if (ImGui::MenuItem(iconLabel(kIconFolderOpen, tr("Show Folder")).c_str())) SDL_OpenURL(("file:///" + p.directory).c_str());
+    if (ImGui::MenuItem(tr("Show Folder"))) SDL_OpenURL(("file:///" + p.directory).c_str());
     ImGui::EndDisabled();
-    if (ImGui::MenuItem(iconLabel(kIconCopy, tr("Copy Path")).c_str())) SDL_SetClipboardText(p.directory.c_str());
+    if (ImGui::MenuItem(tr("Copy Path"))) SDL_SetClipboardText(p.directory.c_str());
+    ImGui::Separator();
     ImGui::BeginDisabled(busy || !canRename(p));
-    if (ImGui::MenuItem(iconLabel(kIconEdit, tr("Rename")).c_str(), m_shell.commands.shortcutOf("Rename").c_str())) startRename(p);
+    if (ImGui::MenuItem(tr("Rename"), m_shell.commands.shortcutOf("Rename").c_str())) startRename(p);
     ImGui::EndDisabled();
-    ImGui::BeginDisabled(busy || !canMove(p));
-    if (ImGui::MenuItem(iconLabel(kIconFolder, tr("Move Folder...")).c_str())) pickFolder(5, p.directory);
-    ImGui::EndDisabled();
-    ImGui::BeginDisabled(p.valid);
-    if (ImGui::MenuItem(iconLabel(kIconSearch, tr("Find Folder...")).c_str())) pickFolder(4, p.directory);
-    ImGui::EndDisabled();
+    if (p.valid) {
+        ImGui::BeginDisabled(busy || !canMove(p));
+        if (ImGui::MenuItem(tr("Move Folder..."))) pickFolder(5, p.directory);
+        ImGui::EndDisabled();
+    } else if (ImGui::MenuItem(tr("Find Folder..."))) {
+        pickFolder(4, p.directory);
+    }
+    ImGui::Separator();
     ImGui::BeginDisabled(!p.valid);
-    if (ImGui::MenuItem(iconLabel(kIconEdit, tr("Change Icon...")).c_str())) pickIcon(p.directory);
+    if (ImGui::MenuItem(tr("Change Icon..."))) pickIcon(p.directory);
     ImGui::EndDisabled();
     ImGui::BeginDisabled(!p.valid || p.icon.empty());
     if (ImGui::MenuItem(tr("Use Default Icon"))) resetIcon(p.directory);
@@ -671,7 +709,7 @@ void App::projectMenu(const Project& p, bool busy) {
         m_pendingFavorite = p.directory;
         m_pendingFavoriteOn = !p.favorite;
     }
-    if (ImGui::MenuItem(iconLabel(kIconRemove, tr("Remove from List")).c_str(), m_shell.commands.shortcutOf("Remove from List").c_str())) m_pendingRemove = p.directory;
+    if (ImGui::MenuItem(tr("Remove from List"), m_shell.commands.shortcutOf("Remove from List").c_str())) m_pendingRemove = p.directory;
 }
 
 void App::projectsTab() {
@@ -702,9 +740,9 @@ void App::projectsTab() {
 
     int shown = 0;
     for (const Project& p : projects) shown += (containsNoCase(p.name, m_search) || containsNoCase(p.directory, m_search)) ? 1 : 0;
-    const char* sorts[] = {tr("Recent"), tr("Name"), tr("Created")};
-    const int sortColumns[] = {-1, 1, 3}; // m_sortColumn: -1 recent order, 1 name, 3 created
-    const int sortIndex = m_sortColumn < 0 ? 0 : m_sortColumn == 1 ? 1 : 2;
+    const char* sorts[] = {tr("Recent"), tr("Name"), tr("Modified"), tr("Created")};
+    const int sortColumns[] = {-1, 1, 4, 3}; // m_sortColumn: -1 recent order, 1 name, 4 modified, 3 created
+    const int sortIndex = m_sortColumn < 0 ? 0 : m_sortColumn == 1 ? 1 : m_sortColumn == 4 ? 2 : 3;
     const ImGuiStyle& style = ImGui::GetStyle();
     float sortWidth = 0.0f;
     for (const char* label : sorts) sortWidth = std::max(sortWidth, ImGui::CalcTextSize(label).x);
@@ -723,10 +761,10 @@ void App::projectsTab() {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(sortWidth);
     if (ImGui::BeginCombo("##sort", sorts[sortIndex])) {
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
             if (ImGui::Selectable(sorts[i], i == sortIndex)) {
                 m_sortColumn = sortColumns[i];
-                m_sortAscending = sortColumns[i] != 3; // newest first for the date
+                m_sortAscending = sortColumns[i] == 1; // newest first for the dates
             }
         ImGui::EndCombo();
     }
@@ -801,6 +839,28 @@ bool lessNoCase(const std::string& a, const std::string& b) {
 }
 } // namespace
 
+// "3 hours ago" for the last week, the date after that
+static std::string modifiedText(long long when) {
+    if (when <= 0) return {};
+    const long long now = static_cast<long long>(std::time(nullptr));
+    const long long ago = std::max(0LL, now - when);
+    if (ago < 60) return tr("just now");
+    if (ago < 3600) return trf("%d min ago", static_cast<int>(ago / 60));
+    if (ago < 86400) return trf("%d h ago", static_cast<int>(ago / 3600));
+    if (ago < 2 * 86400) return tr("yesterday");
+    if (ago < 7 * 86400) return trf("%d days ago", static_cast<int>(ago / 86400));
+    const std::time_t t = static_cast<std::time_t>(when);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &t);
+#else
+    localtime_r(&t, &local);
+#endif
+    char text[32];
+    std::strftime(text, sizeof(text), "%Y-%m-%d", &local);
+    return text;
+}
+
 void App::projectList(bool busy) {
     // Rows that match the search, in recent order or the picked sort (favorites stay on top either way)
     std::vector<const Project*> rows;
@@ -812,6 +872,7 @@ void App::projectList(bool busy) {
     if (m_sortColumn > 0) {
         auto less = [&](const Project* a, const Project* b) {
             if (m_sortColumn == 1) return lessNoCase(a->name, b->name);
+            if (m_sortColumn == 4) return a->modified < b->modified;
             return a->created < b->created;
         };
         std::stable_sort(rows.begin(), rows.end(), [&](const Project* a, const Project* b) {
@@ -901,18 +962,21 @@ void App::projectList(bool busy) {
         if (ImGui::IsItemHovered())
             draw->AddRectFilled(starMin, ImVec2(starMin.x + starBox, starMin.y + starBox), ImGui::GetColorU32(theme::gray(4)), starBox * 0.5f);
         {
-            const char* star = iconFont ? (p.favorite ? kIconStarFilled : kIconStar) : (p.favorite ? "\xE2\x98\x85" : "\xE2\x98\x86");
-            theme::FontScope font(theme::kBodyLarge);
-            // The star glyphs are 3-byte UTF-8 (U+E734/E735, U+2605/2606)
-            const unsigned char* u = reinterpret_cast<const unsigned char*>(star);
-            const ImWchar codepoint = static_cast<ImWchar>(((u[0] & 0x0F) << 12) | ((u[1] & 0x3F) << 6) | (u[2] & 0x3F));
-            ImVec2 inkMin(0, 0), inkMax = ImGui::CalcTextSize(star);
-            if (const ImFontGlyph* glyph = ImGui::GetFontBaked()->FindGlyph(codepoint)) {
-                inkMin = ImVec2(glyph->X0, glyph->Y0);
-                inkMax = ImVec2(glyph->X1, glyph->Y1);
+            // Drawn, not a glyph: the icon font has no filled star. Off = gray outline, on = the same star filled orange
+            const ImVec2 c(starMin.x + starBox * 0.5f, starMin.y + starBox * 0.53f);
+            const float outer = starBox * 0.30f, inner = outer * 0.45f;
+            ImVec2 points[10];
+            for (int i = 0; i < 10; ++i) {
+                const float angle = -1.5707963f + static_cast<float>(i) * 0.6283185f;
+                const float r = (i % 2 == 0) ? outer : inner;
+                points[i] = ImVec2(c.x + std::cos(angle) * r, c.y + std::sin(angle) * r);
             }
-            const ImVec2 at(starMin.x + (starBox - (inkMax.x - inkMin.x)) * 0.5f - inkMin.x, starMin.y + (starBox - (inkMax.y - inkMin.y)) * 0.5f - inkMin.y);
-            draw->AddText(at, ImGui::GetColorU32(p.favorite ? theme::warning() : theme::gray(9)), star);
+            if (p.favorite) {
+                const ImU32 fill = ImGui::GetColorU32(theme::warning());
+                for (int i = 0; i < 10; ++i) draw->AddTriangleFilled(c, points[i], points[(i + 1) % 10], fill);
+            } else {
+                draw->AddPolyline(points, 10, ImGui::GetColorU32(theme::gray(9)), ImDrawFlags_Closed, 1.4f * dpi);
+            }
         }
         if (starPressed) {
             m_pendingFavorite = p.directory;
@@ -1002,6 +1066,17 @@ void App::projectList(bool busy) {
             draw->AddRectFilled(ImVec2(right, y), ImVec2(right + text.x + tagPad * 2, y + text.y + tagV * 2), ImGui::GetColorU32(theme::gray(6)),
                                 6.0f * dpi);
             draw->AddText(ImVec2(right + tagPad, y + tagV), ImGui::GetColorU32(theme::gray(11)), version.c_str());
+        }
+        // Last change, in the secondary text color (full date and time in the tooltip of the row's text area)
+        if (p.valid && p.modified > 0) {
+            const std::string when = modifiedText(p.modified);
+            theme::FontScope font(theme::kBody);
+            const ImVec2 text = ImGui::CalcTextSize(when.c_str());
+            right -= text.x + 20.0f * dpi;
+            draw->AddText(ImVec2(right, rowPos.y + (rowHeight - text.y) * 0.5f), ImGui::GetColorU32(theme::gray(11)), when.c_str());
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            if (ImGui::IsWindowHovered() && mouse.x >= right && mouse.x < right + text.x && mouse.y >= rowPos.y && mouse.y < rowPos.y + rowHeight)
+                ImGui::SetTooltip("%s", tr("Last modified"));
         }
 
         // Name and path, clipped before the right side so nothing there is pushed out
@@ -1431,7 +1506,7 @@ void App::toolsTab() {
 
     // Uninstall asks first: project files are not touched
     if (!m_confirmUninstall.empty() && !ImGui::IsPopupOpen("##uninstall")) ImGui::OpenPopup("##uninstall");
-    if (ImGui::BeginPopupModal("##uninstall", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+    if (beginDialog("##uninstall", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
         {
             theme::FontScope font(theme::kBody, true);
             ImGui::TextUnformatted(trf("Uninstall %s?", m_confirmUninstall.c_str()).c_str());
@@ -1672,7 +1747,7 @@ void App::openWithMenu(const Project& p, bool busy) {
     // Only when a tool can be opened or installed (the suite's tools are always in the rows, installed or not)
     if (std::none_of(rows.begin(), rows.end(), [](const ToolRowView& r) { return r.installed || (r.release && r.matches); })) return;
     ImGui::BeginDisabled(!p.valid);
-    if (ImGui::BeginMenu(iconLabel(kIconTools, tr("Open with Tool")).c_str())) {
+    if (ImGui::BeginMenu(tr("Open with Tool"))) {
         for (const ToolRowView& row : rows) {
             if (row.installed && row.installed->protocol == kLiveProtocol) {
                 if (ImGui::MenuItem(row.name.c_str())) launchTool(*row.installed, p.directory);
@@ -1959,38 +2034,6 @@ void App::newProjectPopup() {
         ImGui::InputTextWithHint("##repo", tr("git address or folder of a sample repo"), m_newSampleRepo, sizeof(m_newSampleRepo));
     }
 
-    if (templates.modules) {
-        const std::string& engineDir = engines[m_newEngine].directory;
-        if (m_registryEngine != engineDir && m_moduleJob.start("modules", powershellArgs(pathJoin(engineDir, "tools/module.ps1"), {"search", "-Tsv"}))) {
-            m_registryEngine = engineDir;
-            m_registry = {};
-            m_registryLoaded = false;
-            m_newModules.clear();
-        }
-        if (m_moduleJob.takeFinished() && m_registryEngine == engineDir) {
-            m_registry = mkcontract::parseModuleList(m_moduleJob.output());
-            m_registryLoaded = true;
-        }
-        ImGui::Spacing();
-        const std::string header = m_newModules.empty() ? std::string(tr("Modules")) : trf("Modules (%d selected)", static_cast<int>(m_newModules.size()));
-        if (ImGui::CollapsingHeader((header + "###modules").c_str())) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); // wrapped, so the sentence isn't cut at the panel edge
-            ImGui::TextWrapped("%s", tr("Engine modules come with every project. Pick extra source modules here."));
-            ImGui::PopStyleColor();
-            if (!m_registryLoaded) ImGui::TextDisabled("%s", tr("Loading the module list..."));
-            else if (!m_registry.error.empty()) ImGui::TextColored(theme::danger(), "%s", m_registry.error.c_str());
-            else if (m_registry.registry.empty()) ImGui::TextDisabled("%s", tr("No modules in the list."));
-            for (const mkcontract::RegistryModule& module : m_registry.registry) {
-                if (mkcontract::pathExists(pathJoin(engineDir, "modules/" + module.name + "/module.txt"))) continue;
-                bool on = m_newModules.count(module.name) > 0;
-                if (ImGui::Checkbox(module.title.empty() ? module.name.c_str() : module.title.c_str(), &on)) {
-                    if (on) m_newModules.insert(module.name);
-                    else m_newModules.erase(module.name);
-                }
-                if (!module.summary.empty()) ImGui::SetItemTooltip("%s  %s", module.name.c_str(), module.summary.c_str());
-            }
-        }
-    }
     // Focusing the name field scrolls the panel to it; keep the preview in view for the first frames instead
     static int topFrames = 0;
     if (appearing) topFrames = 3;
@@ -2028,11 +2071,6 @@ void App::newProjectPopup() {
         std::vector<std::string> args = {"-Name", m_newName, "-Path", m_newLocation};
         if (repoMode) args.insert(args.end(), {"-Template", m_newSampleRepo});
         else if (m_newTemplate > 0 && m_newTemplate < cardCount) args.insert(args.end(), {"-Template", templates.cards[m_newTemplate].id});
-        if (templates.modules && !m_newModules.empty()) {
-            std::string list;
-            for (const std::string& name : m_newModules) list += (list.empty() ? "" : ",") + name; // new_project.ps1 splits the list at commas
-            args.insert(args.end(), {"-Modules", list});
-        }
         runScript(tr("New project"), pathJoin(engine.directory, "tools/new_project.ps1"), args, target);
         close = true;
     }
@@ -2219,7 +2257,7 @@ void App::requestEngineInstall(const Release& release) {
 
 void App::engineInstallPopup() {
     if (!m_engineTools.empty() && !ImGui::IsPopupOpen("##engineinstall")) ImGui::OpenPopup("##engineinstall");
-    if (!ImGui::BeginPopupModal("##engineinstall", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) return;
+    if (!beginDialog("##engineinstall", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) return;
     const std::vector<const ToolRelease*> tools = toolsForEngine(m_engineToInstall.version);
     {
         theme::FontScope font(theme::kBody, true);
@@ -2298,7 +2336,9 @@ void App::openProject(const Project& project) {
     }
     m_catalog.addRecent(project.directory); // the editor adds it too when opening, but this fixes the list order right away
     setStatus(trf("Opened %s", project.name.c_str()) + repointed, false);
-    reload();
+    // The editor takes over from here: the Manager closes, unless a job of its own still runs
+    if (!m_job.running() || m_jobChecksToolchain || m_jobListsReleases) quitRequested = true;
+    else reload();
 }
 
 void App::runScript(const std::string& label, const std::string& script, const std::vector<std::string>& args,
