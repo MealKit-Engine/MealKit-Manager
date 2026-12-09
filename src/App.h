@@ -89,6 +89,7 @@ private:
     bool managerUpdateAvailable() const;
     // icon + label button of an occasional screen (TOOL_DESIGN section 1); primary = the page's one accent-filled button
     bool actionButton(const char* glyph, const std::string& label, bool primary = false, const char* tooltip = nullptr);
+    float actionWidth(const char* glyph, const std::string& label) const; // what actionButton draws with: size rows by this
     void pageTitle(const char* title);
     // Project icons (mealkit.project "icon", default icon.png), loaded once per folder; null = draw the letter tile
     std::map<std::string, SDL_Texture*> m_icons;
@@ -96,6 +97,9 @@ private:
     SDL_Texture* m_logo = nullptr; // the MealKit logo (Logo.h), the default icon
     bool m_logoLoaded = false;
     SDL_Texture* logoTexture();
+    SDL_Texture* m_managerLogo = nullptr; // the Manager's own logo (ManagerLogo.h), the top bar
+    bool m_managerLogoLoaded = false;
+    SDL_Texture* managerLogoTexture();
     // Icon file dialog (returns on another thread): the project it is for, then the picked PNG ("\x01" while waiting)
     std::string m_iconFor;
     std::string m_pickedIcon;

@@ -1,6 +1,7 @@
 #include "App.h"
 
 #include "Logo.h"
+#include "ManagerLogo.h"
 #include "Strings.h"
 #include "Theme.h"
 #include "ToolIcons.h"
@@ -288,6 +289,7 @@ App::~App() {
     for (auto& [folder, texture] : m_icons)
         if (texture) SDL_DestroyTexture(texture);
     if (m_logo) SDL_DestroyTexture(m_logo);
+    if (m_managerLogo) SDL_DestroyTexture(m_managerLogo);
     for (auto& [name, texture] : m_toolIcons)
         if (texture) SDL_DestroyTexture(texture);
 }
@@ -301,6 +303,17 @@ SDL_Texture* App::logoTexture() {
         SDL_DestroySurface(surface);
     }
     return m_logo;
+}
+
+SDL_Texture* App::managerLogoTexture() {
+    if (m_managerLogoLoaded || !renderer) return m_managerLogo;
+    m_managerLogoLoaded = true;
+    if (SDL_Surface* surface = SDL_LoadPNG_IO(SDL_IOFromConstMem(kManagerLogoPng, sizeof(kManagerLogoPng)), true)) {
+        m_managerLogo = SDL_CreateTextureFromSurface(renderer, surface);
+        if (m_managerLogo) SDL_SetTextureScaleMode(m_managerLogo, SDL_SCALEMODE_LINEAR);
+        SDL_DestroySurface(surface);
+    }
+    return m_managerLogo;
 }
 
 namespace {
@@ -448,7 +461,7 @@ void App::header() {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
     ImGui::SetItemTooltip("%s", tr("About MealKit Engine"));
-    if (SDL_Texture* texture = logoTexture()) {
+    if (SDL_Texture* texture = managerLogoTexture()) {
         const ImVec2 at(origin.x + inset, origin.y + (height - logo) * 0.5f);
         draw->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(texture)), at, ImVec2(at.x + logo, at.y + logo));
     }
@@ -564,6 +577,10 @@ const Project* App::selectedProject() const {
 }
 
 // "<glyph> label" with the editor's icon glyphs (Fluent UI System Icons) when the icon font is loaded
+float App::actionWidth(const char* glyph, const std::string& label) const {
+    return mkkit::actionButtonWidth(glyph, label.c_str(), {.iconFont = iconFont});
+}
+
 std::string App::iconLabel(const char* glyph, const char* label) const {
     return iconFont ? std::string(glyph) + "  " + label : std::string(label);
 }
@@ -748,12 +765,8 @@ void App::projectsTab() {
     for (const char* label : sorts) sortWidth = std::max(sortWidth, ImGui::CalcTextSize(label).x);
     sortWidth += ImGui::GetFrameHeight() + style.FramePadding.x * 2;
     // The page's actions end the search row (one toolbar line, docs/UX_REVIEW.md 3.1)
-    float actionsWidth;
-    {
-        theme::FontScope font(theme::kBody, true);
-        actionsWidth = ImGui::CalcTextSize(iconLabel(kIconAdd, tr("New Project")).c_str()).x + ImGui::CalcTextSize(importLabel.c_str()).x +
-                       style.FramePadding.x * 4 + style.ItemSpacing.x * 2;
-    }
+    // Both buttons sit beside each other (Import, then New Project) with the item spacing between and after the sort box
+    const float actionsWidth = actionWidth(kIconAdd, tr("New Project")) + actionWidth(kIconFolder, tr("Import...")) + style.ItemSpacing.x * 2;
     const std::string searchHint = iconLabel(kIconSearch, trf("Search (%s)", m_shell.commands.shortcutOf("Search").c_str()).c_str());
     mkkit::searchField("##search", searchHint.c_str(), m_search, sizeof(m_search),
                        {.shown = shown, .total = static_cast<int>(projects.size()), .focus = std::exchange(m_focusSearch, false),
@@ -1036,11 +1049,7 @@ void App::projectList(bool busy) {
             actionTip = tr("Made with an older engine: brings it to this one.");
         }
         if (actionGlyph) {
-            float w;
-            {
-                theme::FontScope font(theme::kBody, true);
-                w = ImGui::CalcTextSize(iconLabel(actionGlyph, actionLabel.c_str()).c_str()).x + ImGui::GetStyle().FramePadding.x * 2;
-            }
+            const float w = actionWidth(actionGlyph, actionLabel);
             right -= w + 8.0f * dpi;
             ImGui::SetCursorScreenPos(ImVec2(right, rowPos.y + (rowHeight - button) * 0.5f));
             ImGui::BeginDisabled(busy);
@@ -1163,12 +1172,7 @@ void App::projectList(bool busy) {
 
 void App::enginesTab() {
     pageTitle(tr("Engines"));
-    {
-        const ImGuiStyle& style = ImGui::GetStyle();
-        theme::FontScope font(theme::kBody, true);
-        const float w = ImGui::CalcTextSize(iconLabel(kIconFolder, tr("Add Engine Folder...")).c_str()).x + style.FramePadding.x * 2;
-        ImGui::SameLine(ImGui::GetContentRegionMax().x - w);
-    }
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - actionWidth(kIconFolder, tr("Add Engine Folder...")));
     ImGui::BeginDisabled(m_job.running());
     if (actionButton(kIconFolder, tr("Add Engine Folder..."), false, tr("Engines used by your projects are found automatically."))) pickFolder(1);
     ImGui::EndDisabled();
@@ -1421,11 +1425,7 @@ void App::toolsTab() {
     for (const ToolRowView& row : rows) updates += toolUpdatable(row) ? 1 : 0;
     if (updates > 0) {
         const std::string count = trf("%d update(s)", updates);
-        float w;
-        {
-            theme::FontScope font(theme::kBody, true);
-            w = ImGui::CalcTextSize(iconLabel(kIconSync, tr("Update All")).c_str()).x + ImGui::GetStyle().FramePadding.x * 2;
-        }
+        const float w = actionWidth(kIconSync, tr("Update All"));
         const float countW = ImGui::CalcTextSize(count.c_str()).x;
         ImGui::SameLine(ImGui::GetContentRegionMax().x - w - countW - 12.0f * dpi);
         ImGui::AlignTextToFramePadding();
@@ -1667,11 +1667,7 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
                             : kind == Kind::Settings ? kIconSettings
                             : kind == Kind::Source   ? kIconLaunch
                                                      : kIconDownload;
-        float w;
-        {
-            theme::FontScope font(theme::kBody, true);
-            w = ImGui::CalcTextSize(iconLabel(glyph, label.c_str()).c_str()).x + ImGui::GetStyle().FramePadding.x * 2;
-        }
+        const float w = actionWidth(glyph, label);
         const float arrow = kind == Kind::Open ? button : 0.0f;
         right -= w + arrow;
         ImGui::SetCursorScreenPos(ImVec2(right, bottomY));
@@ -2051,11 +2047,7 @@ void App::newProjectPopup() {
     const bool exists = m_newName[0] && m_newLocation[0] && mkcontract::pathExists(target);
     const bool canCreate = nameOk && !exists && !engines.empty() && m_newLocation[0] && (!repoMode || m_newSampleRepo[0]);
 
-    float buttons;
-    {
-        theme::FontScope font(theme::kBody, true);
-        buttons = ImGui::CalcTextSize(iconLabel(kIconAdd, tr("Create Project")).c_str()).x + ImGui::CalcTextSize("  ").x + style.FramePadding.x * 2;
-    }
+    const float buttons = actionWidth(kIconAdd, tr("Create Project")) + ImGui::CalcTextSize("  ").x;
     // Only a problem is worth a line here: the folder is the Location field above, and [x] / Esc already close the dialog
     const float lineWidth = ImGui::GetContentRegionAvail().x - buttons - style.ItemSpacing.x * 2;
     ImGui::AlignTextToFramePadding();

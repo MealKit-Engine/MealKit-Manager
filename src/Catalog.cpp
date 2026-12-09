@@ -302,6 +302,13 @@ bool readProject(const std::string& directory, Project& out) {
     if (!pathExists(file)) return false;
     out.name = readKey(file, "name");
     out.engine = readKey(file, "engine");
+    // A relative engine line is relative to the project folder (same as build.ps1, CMakeLists.txt and editor.bat), not to the Manager's working folder
+    if (!out.engine.empty()) {
+        const std::filesystem::path engine = mkcontract::pathOf(out.engine);
+        const bool windowsDrive = out.engine.size() > 1 && out.engine[1] == ':';
+        if (!engine.is_absolute() && !windowsDrive && out.engine.front() != '/' && out.engine.front() != '\\')
+            out.engine = normalizeDirectory(mkcontract::utf8Of(mkcontract::pathOf(out.directory) / engine));
+    }
     out.engineVersion = readKey(file, "engineVersion");
     out.created = readKey(file, "created");
     out.icon = readKey(file, "icon"); // blank: icon.png
