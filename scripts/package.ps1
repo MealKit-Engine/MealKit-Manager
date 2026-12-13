@@ -22,6 +22,8 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $exe $stage
 Copy-Item (Join-Path $repo "third_party/fluent-icons/FluentSystemIcons-Regular.ttf") $stage # the icon font is loaded from beside the exe
+foreach ($font in "Pretendard-Regular.ttf", "Pretendard-SemiBold.ttf") { Copy-Item (Join-Path $repo "third_party/pretendard/$font") $stage } # the UI font, too
+Copy-Item (Join-Path $repo "third_party/pretendard/LICENSE") (Join-Path $stage "Pretendard-OFL.txt")
 if ($onLinux) { Copy-Item (Join-Path $repo "res/MealKitManager.png") $stage } # the .desktop entry's icon
 Copy-Item (Join-Path $repo "scripts/install.ps1") $stage
 Copy-Item (Join-Path $repo "LICENSE") $stage

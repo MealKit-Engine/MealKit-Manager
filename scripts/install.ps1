@@ -41,7 +41,7 @@ $platform = if ($onLinux) { "linux-x64" } else { "windows-x64" }
 $sep = [string][IO.Path]::DirectorySeparatorChar
 $exeName = if ($onLinux) { "MealKitManager" } else { "MealKitManager.exe" }
 $oldName = if ($onLinux) { "MealKitManager.old" } else { "MealKitManager.old.exe" }
-$packageFiles = @($exeName, "FluentSystemIcons-Regular.ttf", "install.ps1", "LICENSE") # what a Manager package holds besides SETUP
+$packageFiles = @($exeName, "FluentSystemIcons-Regular.ttf", "Pretendard-Regular.ttf", "Pretendard-SemiBold.ttf", "Pretendard-OFL.txt", "install.ps1", "LICENSE") # what a Manager package holds besides SETUP
 if ($onLinux) { $packageFiles += "MealKitManager.png" } # the .desktop entry's icon (Windows takes it from the exe)
 function PlatformOf($e) { if ($e.platform) { return [string]$e.platform } return "windows-x64" }
 
