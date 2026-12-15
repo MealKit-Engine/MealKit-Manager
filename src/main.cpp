@@ -369,6 +369,7 @@ int main(int argc, char** argv) {
     }
     if (uninstall) return uninstallManager(assumeYes);
     if (!syncFolder.empty()) return syncCommand(syncFolder, syncChoices, syncAbort);
+    if (loginOnly) return loginCommand();
     removeOldExe();
     if (releases || !installVersion.empty() || !installTool.empty()) return installCommand(installVersion, installTool);
     if (common.frames == 0 && !list && newName.empty() && open.empty() && getAddress.empty()) {
@@ -384,7 +385,6 @@ int main(int argc, char** argv) {
         catalog.load(engine);
         if (!newName.empty()) return newProject(catalog, newName, newPath.empty() ? "." : newPath, newTemplate, newModules);
         if (!open.empty()) return openProject(catalog, open);
-        if (loginOnly) return loginCommand();
         if (!getAddress.empty()) return getGame(catalog, getAddress, newPath.empty() ? "." : newPath);
         return printList(catalog);
     }
