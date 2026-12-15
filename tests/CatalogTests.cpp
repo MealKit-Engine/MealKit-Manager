@@ -265,6 +265,8 @@ void testReleases() {
     CHECK(!parseToolchain("[MealKit] error\n").checked);
     CHECK(parseToolchain("compiler\tok\tx\ngit\tmissing\t\n").git == false);
     CHECK(parseToolchain("compiler\tok\tx\ngit\tok\t/usr/bin/git\n").git);
+    CHECK(parseToolchain("compiler\tok\tx\ngithub\tok\tKingProtea99\n").githubAccount == "KingProtea99");
+    CHECK(parseToolchain("compiler\tok\tx\ngithub\tnone\t\n").githubAccount.empty());
     CHECK(parseToolchain("compiler\tok\tx\n").git); // an older script has no git line: don't nag
     CHECK(needsLogin("fatal: Authentication failed for 'https://github.com/a/b.git/'"));
     CHECK(needsLogin("fatal: could not read Username for 'https://github.com': terminal prompts disabled"));

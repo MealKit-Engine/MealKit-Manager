@@ -16,6 +16,7 @@
 #                                                                            and registers it in Windows "Installed apps" (uninstall entry)
 #   install.ps1 check                                                      → compiler<TAB>ok|missing<TAB><Visual Studio folder>
 #                                                                            git<TAB>ok|missing<TAB><git>
+#                                                                            github<TAB>ok|none<TAB><the GitHub account name git signs in with>
 #                                                                            dxc<TAB>ok|missing<TAB><dxc.exe>
 #   install.ps1 setup -Name git|compiler                                  → winget install of Git for Windows / Visual Studio Build Tools with C++ (Windows asks permission);
 #                                                                            last line: installed<TAB><name>
@@ -158,6 +159,20 @@ if ($Command -eq "removetool") {
     Write-Output "removed`t$target"
     exit 0
 }
+# Who git is signed in to GitHub as (the name only, never the credential): GitHub CLI, else Git Credential Manager's account list
+function Find-GitHubAccount {
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        $text = (& gh auth status --hostname github.com 2>&1 | Out-String)
+        if ($LASTEXITCODE -eq 0 -and $text -match 'account\s+(\S+)') { return $Matches[1] }
+    }
+    $gcm = Get-Command git-credential-manager -ErrorAction SilentlyContinue | Select-Object -First 1
+    $path = if ($gcm) { $gcm.Source } elseif ($env:ProgramFiles) { Join-Path $env:ProgramFiles "Git\mingw64\bin\git-credential-manager.exe" } else { "" }
+    if ($path -and (Test-Path $path)) {
+        $list = (& $path github list 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and $list) { return ($list -split "\s+")[0] }
+    }
+    return ""
+}
 function Find-Git {
     $g = Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($g) { return $g.Source }
@@ -224,6 +239,8 @@ if ($Command -eq "check" -and $onLinux) {
     $gitPath = Find-Git
     if ($gitPath) { $missing = $missing } else { }
     Write-Output "git`t$(if ($gitPath) { 'ok' } else { 'missing' })`t$gitPath"
+    $account = Find-GitHubAccount
+    Write-Output "github`t$(if ($account) { 'ok' } else { 'none' })`t$account"
     Write-Output "dxc`tok`tnot needed on Linux"
     exit 0
 }
@@ -238,6 +255,8 @@ if ($Command -eq "check") {
     Write-Output ("compiler`t{0}`t{1}" -f $(if ($vs) { "ok" } else { "missing" }), $vs)
     $gitPath = Find-Git
     Write-Output "git`t$(if ($gitPath) { 'ok' } else { 'missing' })`t$gitPath"
+    $account = Find-GitHubAccount
+    Write-Output "github`t$(if ($account) { 'ok' } else { 'none' })`t$account"
     # DXC: the engine's cmake/Dxc.cmake downloads it here on the first build
     $dxc = Get-ChildItem (Join-Path $env:LOCALAPPDATA "MealKit\tools") -Directory -Filter "dxc-*" -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName "bin\x64\dxc.exe" } | Where-Object { Test-Path $_ } | Select-Object -Last 1

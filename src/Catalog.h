@@ -115,6 +115,7 @@ std::string enginesRoot();
 struct Toolchain {
     bool checked = false;
     bool compiler = false; // Visual Studio or Build Tools with the C++ x64 tools
+    std::string githubAccount; // who git is signed in to GitHub as (blank: nobody, or not known)
     bool git = true;       // git is what Get Game and Sync run (true until a check says otherwise: old install.ps1 has no git line)
     std::string visualStudio;
     bool dxc = false; // the engine downloads DXC on the first build (cmake/Dxc.cmake)

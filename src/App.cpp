@@ -192,6 +192,7 @@ void App::finishJob() {
             return;
         }
         setStatus(tr("Signed in to GitHub."), false);
+        m_toolchainRequested = false; // read the account name again
         if (!m_loginRetrySync.empty()) {
             const std::string folder = std::exchange(m_loginRetrySync, std::string());
             for (const Project& p : m_catalog.projects())
@@ -785,6 +786,17 @@ void App::projectsTab() {
     if (actionButton(kIconAdd, tr("New Project"), true, m_shell.commands.shortcutOf("New Project").c_str())) m_openNew = true;
     ImGui::EndDisabled();
     ImGui::Dummy(ImVec2(0, 2.0f));
+    if (m_toolchain.checked && m_toolchain.git) { // who git signs in as: a private game or an upload needs this
+        ImGui::AlignTextToFramePadding();
+        if (m_toolchain.githubAccount.empty()) ImGui::TextColored(theme::gray(11), "%s", tr("GitHub: not signed in"));
+        else ImGui::TextColored(theme::gray(11), "%s", trf("GitHub: %s", m_toolchain.githubAccount.c_str()).c_str());
+        ImGui::SameLine();
+        ImGui::BeginDisabled(busy);
+        if (iconButton(kIconSync, m_toolchain.githubAccount.empty() ? tr("Sign in") : tr("Sign in again"), true,
+                       tr("Sign in to GitHub: needed for private games and for uploading your changes."), m_toolchain.githubAccount.empty() ? tr("Sign in") : tr("Sign in again")))
+            m_openLogin = true;
+        ImGui::EndDisabled();
+    }
     if (missing + temp > 0 && !m_search[0]) {
         // One quiet line, not a red warning: these are leftovers, not something wrong with the user's games
         std::string what;
