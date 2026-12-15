@@ -34,6 +34,53 @@ bool App::isGitProject(const std::string& directory) {
     return m_gitFolders[directory] = mkcontract::pathExists(pathJoin(directory, ".git"));
 }
 
+void App::startSetup(const char* what) {
+    if (!m_job.start(trf("Installing %s", what), powershellArgs(installerScript(), {"setup", "-Name", what}))) return;
+    m_jobSetup = true;
+    m_jobOutput.clear();
+    setStatus(trf("Installing %s...", what), false);
+}
+
+void App::startLogin() {
+    if (!m_job.start(tr("Sign in to GitHub"), {managerExe(), "--login"})) return;
+    m_jobLogin = true;
+    m_jobOutput.clear();
+    setStatus(tr("Finish signing in to GitHub in the browser window..."), false);
+}
+
+// The repository wants a login: one question, then the same action runs again
+void App::loginDialog() {
+    if (m_openLogin) {
+        ImGui::OpenPopup("##login");
+        m_openLogin = false;
+    }
+    if (!beginDialog("##login", ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const float width = 460.0f * ImGui::GetStyle().FontScaleDpi;
+    {
+        theme::FontScope font(theme::kBody, true);
+        ImGui::TextUnformatted(tr("Sign in to GitHub"));
+    }
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    ImGui::TextDisabled("%s", tr("This game is private, or your account can't upload to it yet. Sign in with the GitHub account that has access; a browser window opens."));
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    bool close = false;
+    ImGui::BeginDisabled(m_job.running());
+    if (actionButton(kIconSync, tr("Sign in"), true)) {
+        startLogin();
+        close = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (actionButton(kIconCancel, tr("Cancel")) || mkkit::cancelPressed()) {
+        m_loginRetrySync.clear();
+        m_loginRetryGet = false;
+        close = true;
+    }
+    if (close) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
 void App::startGetGame() {
     const std::string address = trimmedCopy(m_getAddress);
     if (!m_job.start(tr("Get Game"), {managerExe(), "--get", address, "--path", m_getLocation})) return;
@@ -132,6 +179,11 @@ void App::finishSync() {
     case SyncState::Offline:
         setStatus(tr("No connection: your changes are saved on this PC and the last build still works."), true);
         m_jobOutput = m_job.output();
+        break;
+    case SyncState::LoginNeeded:
+        setStatus(tr("GitHub asked for a sign-in: your changes are saved on this PC."), true);
+        m_loginRetrySync = folder;
+        m_openLogin = true;
         break;
     case SyncState::PushFailed:
         setStatus(trf("Received and built, but uploading failed: %s", result.detail.c_str()), true);

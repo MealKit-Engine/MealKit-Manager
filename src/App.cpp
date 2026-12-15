@@ -124,8 +124,25 @@ void App::frame() {
 
 // No C++ compiler: game code (the game DLL) can't be built here. Shown on the [Projects] and [Engines] tabs
 void App::toolchainBanner() {
-    if (!m_toolchain.checked || m_toolchain.compiler) return;
+    if (!m_toolchain.checked || (m_toolchain.compiler && m_toolchain.git)) return;
     const ImVec4 warn = theme::warning();
+    if (m_toolchain.compiler) { // only git is missing
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(warn, "%s", tr("git isn't installed: Get Game and Sync need it."));
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_job.running());
+#ifdef _WIN32
+        if (actionButton(kIconDownload, tr("Install git"), true)) startSetup("git");
+        ImGui::SameLine();
+#else
+        ImGui::TextDisabled("%s", kInstallToolsCommand);
+        ImGui::SameLine();
+#endif
+        if (iconButton(kIconRefresh, tr("Check Again"))) m_toolchainRequested = false;
+        ImGui::EndDisabled();
+        ImGui::Separator();
+        return;
+    }
     ImGui::TextColored(warn, "%s", tr("No C++ compiler on this PC: game code can't be built, so projects can't open in the editor."));
 #ifdef _WIN32
     ImGui::TextUnformatted(tr("Install Visual Studio Build Tools with C++ (about 6 GB), from a terminal:"));
@@ -140,6 +157,10 @@ void App::toolchainBanner() {
     if (iconButton(kIconCopy, tr("Copy"))) SDL_SetClipboardText(kInstallToolsCommand);
     ImGui::SameLine();
     ImGui::BeginDisabled(m_job.running());
+#ifdef _WIN32
+    if (actionButton(kIconDownload, tr("Install"), true, tr("Installs Visual Studio Build Tools with C++ through winget; Windows asks for permission."))) startSetup("compiler");
+    ImGui::SameLine();
+#endif
     if (iconButton(kIconRefresh, tr("Check Again"))) m_toolchainRequested = false;
     ImGui::EndDisabled();
     ImGui::TextDisabled("%s", tr("Without a compiler, use designer mode: open a project from the shared folder a programmer builds."));
@@ -147,9 +168,50 @@ void App::toolchainBanner() {
 }
 
 void App::finishJob() {
+    if (m_jobSetup) { // git or the compiler was installed: look again (a new git isn't on this process's PATH yet)
+        m_jobSetup = false;
+        m_toolchainRequested = false;
+#ifdef _WIN32
+        if (m_job.exitCode() == 0) {
+            const char* programFiles = std::getenv("ProgramFiles");
+            const std::string cmd = std::string(programFiles ? programFiles : "C:\\Program Files") + "\\Git\\cmd";
+            const char* path = std::getenv("PATH");
+            SDL_setenv_unsafe("PATH", (cmd + ";" + (path ? path : "")).c_str(), 1);
+        }
+#endif
+        setStatus(m_job.exitCode() == 0 ? tr("Installed.") : trf("Install failed: %s", m_job.output().c_str()), m_job.exitCode() != 0);
+        return;
+    }
+    if (m_jobLogin) { // signed in: run again what asked for it
+        m_jobLogin = false;
+        if (m_job.exitCode() != 0) {
+            setStatus(trf("Sign-in failed: %s", m_job.output().c_str()), true);
+            m_loginRetrySync.clear();
+            m_loginRetryGet = false;
+            return;
+        }
+        setStatus(tr("Signed in to GitHub."), false);
+        if (!m_loginRetrySync.empty()) {
+            const std::string folder = std::exchange(m_loginRetrySync, std::string());
+            for (const Project& p : m_catalog.projects())
+                if (sameDirectory(p.directory, folder)) {
+                    startSync(p);
+                    break;
+                }
+        } else if (std::exchange(m_loginRetryGet, false)) {
+            startGetGame();
+        }
+        return;
+    }
     if (m_jobGet) { // "got <folder> (engine <version>)" is the command's last line: select the new game
         m_jobGet = false;
         const std::string output = m_job.output();
+        if (m_job.exitCode() == 6) {
+            m_loginRetryGet = true;
+            m_openLogin = true;
+            setStatus(tr("This game needs a GitHub sign-in."), true);
+            return;
+        }
         const size_t at = output.rfind("got ");
         if (m_job.exitCode() == 0 && at != std::string::npos) {
             const size_t end = output.find(" (engine", at);
@@ -351,6 +413,7 @@ void App::drawWindow() {
     newProjectPopup();
     syncDialog();
     getGameDialog();
+    loginDialog();
     settingsPopup();
     engineInstallPopup();
     renamePopup();

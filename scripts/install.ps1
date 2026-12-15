@@ -15,7 +15,12 @@
 #                                                                            (only the Manager gets shortcuts: engine docs/DECISIONS.md "How the Manager installs")
 #                                                                            and registers it in Windows "Installed apps" (uninstall entry)
 #   install.ps1 check                                                      → compiler<TAB>ok|missing<TAB><Visual Studio folder>
+#                                                                            git<TAB>ok|missing<TAB><git>
 #                                                                            dxc<TAB>ok|missing<TAB><dxc.exe>
+#   install.ps1 setup -Name git|compiler                                  → winget install of Git for Windows / Visual Studio Build Tools with C++ (Windows asks permission);
+#                                                                            last line: installed<TAB><name>
+#   install.ps1 login                                                      → sign in to GitHub for git: Git Credential Manager (Git for Windows) opens the browser,
+#                                                                            else the GitHub CLI; the credential stays in git's own helper
 #   install.ps1 update -Index <url|path> -To <folder>                      → the index's "manager" entry: download, SHA-256, replace the files in To
 #                                                                            (the running exe is renamed to MealKitManager.old.exe), last line: updated<TAB><version>
 #   install.ps1 uninstall -To <folder> [-WaitPid <pid>]                    → waits for that process to quit, removes the shortcuts, the uninstall entry
@@ -23,7 +28,7 @@
 # MEALKIT_SHORTCUT_DIR puts both shortcuts in that folder instead, MEALKIT_UNINSTALL_KEY renames the uninstall entry (tests).
 # The index is engine tools\release_index.ps1's format 1. url may be http(s), file:/// or a plain path (local tests).
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "self", "shortcuts", "check", "update", "uninstall")][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "self", "shortcuts", "check", "setup", "login", "update", "uninstall")][string]$Command,
     [string]$Name = "",
     [string]$Index = "",
     [string]$Version = "",
@@ -152,12 +157,54 @@ if ($Command -eq "removetool") {
     Write-Output "removed`t$target"
     exit 0
 }
+function Find-Git {
+    $g = Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($g) { return $g.Source }
+    $known = if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "Git\cmd\git.exe" } else { "" } # a git installed after this process started isn't on its PATH yet
+    if ($known -and (Test-Path $known)) { return $known }
+    return ""
+}
+if ($Command -eq "setup") {
+    if ($onLinux) { Fail "Run this in a terminal: sudo apt install build-essential cmake ninja-build git" }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail "winget isn't available. Install App Installer from the Microsoft Store, or install $Name by hand." }
+    $wingetArgs = switch ($Name) {
+        "git" { @("install", "--id", "Git.Git", "-e") }
+        "compiler" { @("install", "--id", "Microsoft.VisualStudio.2022.BuildTools", "-e", "--override", "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended") }
+        default { Fail "setup needs -Name git or -Name compiler" }
+    }
+    & winget @wingetArgs --accept-package-agreements --accept-source-agreements
+    # 0 done; 0x8A15002B (-1978335189): already installed, nothing newer
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) { Fail "winget failed for $Name (exit code $LASTEXITCODE)" }
+    Write-Output "installed`t$Name"
+    exit 0
+}
+if ($Command -eq "login") {
+    $gcm = Get-Command git-credential-manager -ErrorAction SilentlyContinue | Select-Object -First 1
+    $path = if ($gcm) { $gcm.Source } elseif ($env:ProgramFiles) { Join-Path $env:ProgramFiles "Git\mingw64\bin\git-credential-manager.exe" } else { "" }
+    if ($path -and (Test-Path $path)) {
+        & $path github login
+        if ($LASTEXITCODE -ne 0) { Fail "Git Credential Manager could not sign in (exit code $LASTEXITCODE)" }
+        Write-Output "signed-in`tgit-credential-manager"
+        exit 0
+    }
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        & gh auth login --hostname github.com --git-protocol https --web
+        if ($LASTEXITCODE -ne 0) { Fail "gh could not sign in (exit code $LASTEXITCODE)" }
+        & gh auth setup-git
+        Write-Output "signed-in`tgh"
+        exit 0
+    }
+    Fail "Nothing to sign in with: install Git for Windows (it includes Git Credential Manager) or the GitHub CLI (gh)."
+}
 if ($Command -eq "check" -and $onLinux) {
     # The editor builds with a C++ compiler, CMake and Ninja; shaders compile for Vulkan with the DXC the engine fetches, nothing to check here
     $missing = @("cmake", "ninja") | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
     $cxx = @("clang++", "g++") | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
     if (-not $cxx) { $missing = @($missing) + "clang++ or g++" }
     Write-Output ("compiler`t{0}`t{1}" -f $(if ($missing) { "missing" } else { "ok" }), $(if ($missing) { "missing: " + ($missing -join ", ") } else { $cxx }))
+    $gitPath = Find-Git
+    if ($gitPath) { $missing = $missing } else { }
+    Write-Output "git`t$(if ($gitPath) { 'ok' } else { 'missing' })`t$gitPath"
     Write-Output "dxc`tok`tnot needed on Linux"
     exit 0
 }
@@ -170,6 +217,8 @@ if ($Command -eq "check") {
         if (-not $vs -or -not (Test-Path (Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"))) { $vs = "" }
     }
     Write-Output ("compiler`t{0}`t{1}" -f $(if ($vs) { "ok" } else { "missing" }), $vs)
+    $gitPath = Find-Git
+    Write-Output "git`t$(if ($gitPath) { 'ok' } else { 'missing' })`t$gitPath"
     # DXC: the engine's cmake/Dxc.cmake downloads it here on the first build
     $dxc = Get-ChildItem (Join-Path $env:LOCALAPPDATA "MealKit\tools") -Directory -Filter "dxc-*" -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName "bin\x64\dxc.exe" } | Where-Object { Test-Path $_ } | Select-Object -Last 1

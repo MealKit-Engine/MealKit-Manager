@@ -263,6 +263,18 @@ void testReleases() {
     const Toolchain none = parseToolchain("compiler\tmissing\t\ndxc\tmissing\t\n");
     CHECK(none.checked && !none.compiler && none.visualStudio.empty() && !none.dxc);
     CHECK(!parseToolchain("[MealKit] error\n").checked);
+    CHECK(parseToolchain("compiler\tok\tx\ngit\tmissing\t\n").git == false);
+    CHECK(parseToolchain("compiler\tok\tx\ngit\tok\t/usr/bin/git\n").git);
+    CHECK(parseToolchain("compiler\tok\tx\n").git); // an older script has no git line: don't nag
+    CHECK(needsLogin("fatal: Authentication failed for 'https://github.com/a/b.git/'"));
+    CHECK(needsLogin("fatal: could not read Username for 'https://github.com': terminal prompts disabled"));
+    CHECK(!needsLogin("fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com"));
+    {
+        SyncResult r;
+        r.state = SyncState::LoginNeeded;
+        CHECK(parseSyncResult(formatSyncResult(r)).state == SyncState::LoginNeeded);
+        CHECK(syncExitCode(SyncState::LoginNeeded) == 6);
+    }
 }
 
 void testTemplates(const fs::path& root) {

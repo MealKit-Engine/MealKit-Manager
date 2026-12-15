@@ -37,6 +37,12 @@ bool mentions(const std::string& text, std::initializer_list<const char*> words)
 
 } // namespace
 
+bool needsLogin(const std::string& output) {
+    return mentions(output, {"Authentication failed", "could not read Username", "could not read Password", "terminal prompts disabled",
+                             "Invalid username or password", "Repository not found", "Permission denied (publickey)", "The requested URL returned error: 403",
+                             "Support for password authentication was removed"});
+}
+
 bool gitAvailable(const Runner& run) {
     std::string output;
     return run({"git", "--version"}, output) == 0;
@@ -142,7 +148,7 @@ SyncResult Sync::start() {
     m_premerge = gitLine({"rev-parse", "HEAD"});
 
     // 2. What others pushed
-    if (git({"fetch", "origin"}, output) != 0) return fail(SyncState::Offline, trimmed(output));
+    if (git({"fetch", "origin"}, output) != 0) return fail(needsLogin(output) ? SyncState::LoginNeeded : SyncState::Offline, trimmed(output));
     const std::string remote = "origin/" + m_branch;
     if (git({"rev-parse", "--verify", "-q", remote}, output) == 0) {
         m_received = std::atoi(gitLine({"rev-list", "--count", "HEAD.." + remote}).c_str());
@@ -241,7 +247,7 @@ SyncResult Sync::finish(int attempt) {
                 }
                 return finish(attempt + 1);
             }
-            return fail(SyncState::PushFailed, reason);
+            return fail(needsLogin(reason) ? SyncState::LoginNeeded : SyncState::PushFailed, reason);
         }
     }
     // The commit that was built: a later look at what this PC last built
@@ -260,6 +266,7 @@ const char* stateName(SyncState state) {
     case SyncState::Conflicts: return "conflicts";
     case SyncState::BuildFailed: return "build-failed";
     case SyncState::Offline: return "offline";
+    case SyncState::LoginNeeded: return "login-needed";
     case SyncState::PushFailed: return "push-failed";
     default: return "failed";
     }
@@ -273,6 +280,7 @@ int syncExitCode(SyncState state) {
     case SyncState::BuildFailed: return 3;
     case SyncState::Offline: return 4;
     case SyncState::PushFailed: return 5;
+    case SyncState::LoginNeeded: return 6;
     default: return 1;
     }
 }
@@ -294,7 +302,7 @@ SyncResult parseSyncResult(const std::string& output) {
             std::istringstream in(line.substr(5));
             std::string state, received, sent;
             in >> state >> received >> sent;
-            for (SyncState s : {SyncState::Done, SyncState::Conflicts, SyncState::BuildFailed, SyncState::Offline, SyncState::PushFailed})
+            for (SyncState s : {SyncState::Done, SyncState::Conflicts, SyncState::BuildFailed, SyncState::Offline, SyncState::PushFailed, SyncState::LoginNeeded})
                 if (state == stateName(s)) r.state = s;
             if (received.rfind("received=", 0) == 0) r.received = std::atoi(received.c_str() + 9);
             if (sent.rfind("sent=", 0) == 0) r.sent = std::atoi(sent.c_str() + 5);

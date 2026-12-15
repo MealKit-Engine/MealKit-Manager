@@ -21,6 +21,7 @@ enum class SyncState {
     Conflicts,   // files both sides changed: resolve() with a choice per file
     BuildFailed, // the received code doesn't build (or its engine can't be installed); back to my last commit, nothing was pushed
     Offline,     // the repository couldn't be reached; my changes are committed here and the last build stays usable
+    LoginNeeded, // the repository asked for a login (a private repository, or no permission to push): sign in to GitHub, then sync again
     PushFailed,  // received and built, but the push didn't go through (permissions, network); the next sync pushes it
     Failed,      // anything else (not a git folder, a merge that can't be undone by choosing files ...): detail says what
 };
@@ -76,6 +77,7 @@ private:
 //   SYNC <done|conflicts|build-failed|offline|push-failed|failed> received=<n> sent=<n>
 // then CONFLICT <file> lines and a DETAIL <reason> line, then the log
 std::string formatSyncResult(const SyncResult& result);
+bool needsLogin(const std::string& gitOutput); // git's own words for "who are you": the sync and get commands report LoginNeeded for them
 SyncResult parseSyncResult(const std::string& output); // the state, counts, conflicts and detail; log = the whole output. state Failed when the output has no SYNC line
 int syncExitCode(SyncState state); // 0 done, 2 conflicts, 3 build failed, 4 offline, 5 push failed, 1 failed
 

@@ -71,6 +71,7 @@ public:
     void showSettings() { m_openSettings = true; } // --settings: General
     void showNewProject() { m_openNew = true; }     // --new-dialog
     void showGetGame() { m_openGet = true; }        // --get-dialog
+    void showLogin() { m_openLogin = true; }        // --login-dialog
     // --sync-dialog <file,file>: the conflict dialog with these files (screen check; applying it would run a sync of no folder)
     void showSyncConflicts(const std::vector<std::string>& files) {
         m_syncFiles = files;
@@ -236,6 +237,16 @@ private:
     char m_getAddress[512] = {};
     char m_getLocation[512] = {};
     void getGameDialog();
+    // Sign in to GitHub: the sync/get that needed it runs again once the login is done
+    bool m_openLogin = false;
+    bool m_jobLogin = false;
+    bool m_jobSetup = false;
+    std::string m_loginRetrySync; // project folder to sync again, or blank
+    bool m_loginRetryGet = false;
+    void loginDialog();
+    void startLogin();
+    void startSetup(const char* what); // "git" or "compiler": install.ps1 setup
+
     void startGetGame();
     std::map<std::string, bool> m_gitFolders; // project folder -> has .git (read once per reload: the row's Sync button)
     bool isGitProject(const std::string& directory);

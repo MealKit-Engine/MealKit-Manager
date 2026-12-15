@@ -141,6 +141,16 @@ int installCommand(const std::string& version, const std::string& tool) {
 
 // --get: clones a game repository (the same as the screen's [Get Game]) into <location>/<repository name>, adds it to the project list, and installs
 // the engine version its mealkit.project asks for when this PC doesn't have exactly that one (collaboration design: notes/COLLABORATION_PROPOSAL)
+// --login: sign in to GitHub for git (install.ps1 login); the credential stays with git's own helper, the Manager never sees it
+int loginCommand() {
+    mkmanager::Job login;
+    const char* base = SDL_GetBasePath();
+    login.start("sign in", mkmanager::powershellArgs(std::string(base ? base : "") + "install.ps1", {"login"}));
+    while (!login.takeFinished()) SDL_Delay(50);
+    std::printf("%s", login.output().c_str());
+    return login.exitCode() == 0 ? 0 : 1;
+}
+
 int getGame(mkmanager::Catalog& catalog, const std::string& address, const std::string& location) {
     const std::string name = mkmanager::repoFolderName(address);
     if (name.empty()) {
@@ -159,6 +169,10 @@ int getGame(mkmanager::Catalog& catalog, const std::string& address, const std::
     while (!clone.takeFinished()) SDL_Delay(50);
     if (clone.exitCode() != 0) {
         std::printf("%sgit clone failed (exit code %d). Is git installed, and can this account read the repository?\n", clone.output().c_str(), clone.exitCode());
+        if (mkmanager::needsLogin(clone.output())) {
+            std::printf("LOGIN-NEEDED\n"); // the screen offers [Sign in to GitHub] and tries again
+            return 6;
+        }
         return 1;
     }
     catalog.addRecent(destination);
@@ -315,7 +329,7 @@ bool onSomeDisplay(const Placement& p) {
 int main(int argc, char** argv) {
     std::string engine, newName, newPath, newTemplate, newModules, open;
     mkkit::CommonArgs common; // --frames, --capture, --lang (mkkit/AppFrame.h)
-    bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false, getDialog = false;
+    bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false, getDialog = false, loginOnly = false, loginDialog = false;
     std::string installVersion, installTool, askEngine, getAddress, syncFolder, syncDialog;
     std::map<std::string, bool> syncChoices;
     bool syncAbort = false;
@@ -340,6 +354,8 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--settings") == 0) settings = true;
         else if (std::strcmp(argv[i], "--new-dialog") == 0) newDialog = true;
         else if (std::strcmp(argv[i], "--get-dialog") == 0) getDialog = true;
+        else if (std::strcmp(argv[i], "--login") == 0) loginOnly = true;
+        else if (std::strcmp(argv[i], "--login-dialog") == 0) loginDialog = true;
         else if (std::strcmp(argv[i], "--ask-engine") == 0 && i + 1 < argc) askEngine = argv[++i];
         else if (std::strcmp(argv[i], "--no-launch") == 0) noLaunch = true;
         else if (std::strcmp(argv[i], "--uninstall") == 0) uninstall = true;
@@ -368,6 +384,7 @@ int main(int argc, char** argv) {
         catalog.load(engine);
         if (!newName.empty()) return newProject(catalog, newName, newPath.empty() ? "." : newPath, newTemplate, newModules);
         if (!open.empty()) return openProject(catalog, open);
+        if (loginOnly) return loginCommand();
         if (!getAddress.empty()) return getGame(catalog, getAddress, newPath.empty() ? "." : newPath);
         return printList(catalog);
     }
@@ -399,6 +416,7 @@ int main(int argc, char** argv) {
         if (settings) app.showSettings();
         if (newDialog) app.showNewProject();
         if (getDialog) app.showGetGame();
+        if (loginDialog) app.showLogin();
         if (!askEngine.empty()) app.showEngineInstall(askEngine);
         if (!syncDialog.empty()) {
             std::vector<std::string> files;

@@ -254,6 +254,8 @@ Toolchain parseToolchain(const std::string& output) {
             t.checked = true;
             t.compiler = ok;
             t.visualStudio = path;
+        } else if (f[0] == "git") {
+            t.git = ok;
         } else if (f[0] == "dxc") {
             t.dxc = ok;
             t.dxcPath = path;
