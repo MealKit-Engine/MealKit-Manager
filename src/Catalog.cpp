@@ -410,7 +410,10 @@ const Engine* Catalog::engineFor(const Project& project, bool* byVersion) const 
 const Release* Catalog::releaseFor(const Project& project, const std::vector<Release>& releases) {
     const std::string minor = minorOf(project.engineVersion);
     if (minor.empty()) return nullptr;
-    for (const Release& r : releases) // the index keeps one patch per MINOR
+    // The index lists every patch, newest first: the exact version a game pins, else the newest of its MINOR
+    for (const Release& r : releases)
+        if (r.version == project.engineVersion) return &r;
+    for (const Release& r : releases)
         if (minorOf(r.version) == minor) return &r;
     return nullptr;
 }
