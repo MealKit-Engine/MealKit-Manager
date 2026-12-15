@@ -104,8 +104,10 @@ bool isTempFolder(const std::string& directory);
 Release parseManagerRelease(const std::string& output);
 // Folder from the "installed<TAB><folder>" line of install.ps1 engine (blank if none)
 std::string installedFolder(const std::string& output);
-// Release index location: MEALKIT_RELEASE_INDEX (url or path). Blank until the index is published (engine ROADMAP R2)
+// Release index location: MEALKIT_RELEASE_INDEX (url or path; set to blank for none), else the published index of MealKit-Releases
 std::string releaseIndex();
+// Folder name a cloned game gets: the last part of its git address without ".git" ("https://github.com/x/FuseTag.git" -> "FuseTag"); blank if none
+std::string repoFolderName(const std::string& address);
 // Where installed engines go: <user folder>\engines (%LOCALAPPDATA%\MealKit\engines)
 std::string enginesRoot();
 

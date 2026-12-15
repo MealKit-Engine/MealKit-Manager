@@ -2,6 +2,7 @@
 //   MealKitManager [--engine <engine folder>] [--lang ko|en] [--frames N --capture <png>]   (--new-dialog: open [New Project], --settings / --engines: open Settings at General / Engines, --tools: start on the Tools page)
 //   MealKitManager --list      prints project/engine/tool lists without a window (for tests/scripts)
 //   MealKitManager [--engine <engine>] --new <name> --path <location> [--template arena|empty|empty2d|coop|<sample repo address or folder>] [--modules a,b]   new project without a window (same script as the screen's [New Project])
+//   MealKitManager --get <git address> [--path <location>]       clones a game, adds it to the list and installs the engine version it needs
 //   MealKitManager --open <project folder>                         opens that project in its engine's editor without a window
 //   MealKitManager --releases | --install-engine <version> | --install-tool <name>   the release index (MEALKIT_RELEASE_INDEX) / install from it
 //   (run from a downloaded package, with SETUP beside the exe)          installs itself with shortcuts and starts the installed copy (--no-launch: doesn't start it)
@@ -134,6 +135,49 @@ int installCommand(const std::string& version, const std::string& tool) {
     return 0;
 }
 
+// --get: clones a game repository (the same as the screen's [Get Game]) into <location>/<repository name>, adds it to the project list, and installs
+// the engine version its mealkit.project asks for when this PC doesn't have exactly that one (collaboration design: notes/COLLABORATION_PROPOSAL)
+int getGame(mkmanager::Catalog& catalog, const std::string& address, const std::string& location) {
+    const std::string name = mkmanager::repoFolderName(address);
+    if (name.empty()) {
+        std::printf("cannot make a folder name from %s\n", address.c_str());
+        return 1;
+    }
+    const std::string destination = mkcontract::joinPath(location, name);
+    std::error_code ec;
+    if (std::filesystem::exists(mkcontract::pathOf(destination), ec) && !std::filesystem::is_empty(mkcontract::pathOf(destination), ec)) {
+        std::printf("%s already exists and isn't empty\n", destination.c_str());
+        return 1;
+    }
+    SDL_setenv_unsafe("GIT_TERMINAL_PROMPT", "0", 1); // no hidden password question: a private repository fails with a message instead of waiting
+    mkmanager::Job clone;
+    clone.start("get game", {"git", "clone", "--", address, destination});
+    while (!clone.takeFinished()) SDL_Delay(50);
+    if (clone.exitCode() != 0) {
+        std::printf("%sgit clone failed (exit code %d). Is git installed, and can this account read the repository?\n", clone.output().c_str(), clone.exitCode());
+        return 1;
+    }
+    catalog.addRecent(destination);
+    mkmanager::Project project;
+    if (!mkmanager::readProject(destination, project)) {
+        std::printf("cloned %s, but it has no mealkit.project\n", destination.c_str());
+        return 1;
+    }
+    catalog.load();
+    const mkmanager::Engine* engine = catalog.engineFor(project);
+    const bool exact = engine && (project.engineVersion.empty() || engine->version == project.engineVersion);
+    if (!exact) {
+        std::printf("engine %s is needed, installing it\n", project.engineVersion.c_str());
+        if (installCommand(project.engineVersion, std::string()) != 0) {
+            std::printf("cloned %s, but engine %s couldn't be installed\n", destination.c_str(), project.engineVersion.c_str());
+            return 1;
+        }
+        catalog.load();
+    }
+    std::printf("got %s (engine %s)\n", destination.c_str(), project.engineVersion.c_str());
+    return 0;
+}
+
 // A downloaded Manager package (scripts\package.ps1) has a SETUP file beside the exe. Run from there, the Manager installs itself into
 // <user folder>\manager with its Start menu and desktop shortcuts (install.ps1 self), starts the installed copy and quits.
 // Returns -1 when this isn't a package run (go on normally), otherwise the exit code.
@@ -259,7 +303,7 @@ int main(int argc, char** argv) {
     std::string engine, newName, newPath, newTemplate, newModules, open;
     mkkit::CommonArgs common; // --frames, --capture, --lang (mkkit/AppFrame.h)
     bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false;
-    std::string installVersion, installTool, askEngine;
+    std::string installVersion, installTool, askEngine, getAddress;
     for (int i = 1; i < argc; ++i) {
         if (common.take(i, argc, argv)) continue;
         if (std::strcmp(argv[i], "--engine") == 0 && i + 1 < argc) engine = argv[++i];
@@ -268,6 +312,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--modules") == 0 && i + 1 < argc) newModules = argv[++i];
         else if (std::strcmp(argv[i], "--path") == 0 && i + 1 < argc) newPath = argv[++i];
         else if (std::strcmp(argv[i], "--open") == 0 && i + 1 < argc) open = argv[++i];
+        else if (std::strcmp(argv[i], "--get") == 0 && i + 1 < argc) getAddress = argv[++i];
         else if (std::strcmp(argv[i], "--list") == 0) list = true;
         else if (std::strcmp(argv[i], "--releases") == 0) releases = true;
         else if (std::strcmp(argv[i], "--engines") == 0) enginesTab = true;
@@ -288,11 +333,11 @@ int main(int argc, char** argv) {
     if (uninstall) return uninstallManager(assumeYes);
     removeOldExe();
     if (releases || !installVersion.empty() || !installTool.empty()) return installCommand(installVersion, installTool);
-    if (common.frames == 0 && !list && newName.empty() && open.empty()) {
+    if (common.frames == 0 && !list && newName.empty() && open.empty() && getAddress.empty()) {
         const int setup = setupFromPackage(!noLaunch);
         if (setup >= 0) return setup;
     }
-    if (list || !newName.empty() || !open.empty()) { // windowless commands
+    if (list || !newName.empty() || !open.empty() || !getAddress.empty()) { // windowless commands
         if (!engine.empty()) {
             mkmanager::Engine probe;
             if (mkmanager::readEngine(engine, probe)) mkmanager::Catalog().addEngine(engine);
@@ -301,6 +346,7 @@ int main(int argc, char** argv) {
         catalog.load(engine);
         if (!newName.empty()) return newProject(catalog, newName, newPath.empty() ? "." : newPath, newTemplate, newModules);
         if (!open.empty()) return openProject(catalog, open);
+        if (!getAddress.empty()) return getGame(catalog, getAddress, newPath.empty() ? "." : newPath);
         return printList(catalog);
     }
 

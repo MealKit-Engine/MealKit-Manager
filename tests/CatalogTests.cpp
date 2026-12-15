@@ -283,6 +283,13 @@ void testTemplates(const fs::path& root) {
     CHECK(now.cards[3].preview.find("coop.png") != std::string::npos && now.cards[1].tag.empty());
 }
 
+static void testRepoFolderName() {
+    CHECK(repoFolderName("https://github.com/MealKit-Engine/FuseTag.git") == "FuseTag");
+    CHECK(repoFolderName("https://github.com/MealKit-Engine/FuseTag/") == "FuseTag");
+    CHECK(repoFolderName("git@github.com:MealKit-Engine/Fuse Tag.git") == "Fuse_Tag");
+    CHECK(repoFolderName("C:\\Games\\Party") == "Party" && repoFolderName("..").empty() && repoFolderName("").empty());
+}
+
 int main() {
     const fs::path root = fs::temp_directory_path() / "mkmanager_tests";
     std::error_code ec;
@@ -294,6 +301,7 @@ int main() {
     testTempFolder(root);
     testEngineMatching(root);
     testTemplates(root);
+    testRepoFolderName();
     fs::remove_all(root, ec);
     std::printf(g_failures ? "FAILED (%d)\n" : "PASS\n", g_failures);
     return g_failures ? 1 : 0;

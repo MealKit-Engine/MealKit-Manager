@@ -1,6 +1,7 @@
 #include "Catalog.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <chrono>
 #include <filesystem>
@@ -263,7 +264,19 @@ Toolchain parseToolchain(const std::string& output) {
 
 std::string releaseIndex() {
     const char* env = std::getenv("MEALKIT_RELEASE_INDEX");
-    return env ? env : "";
+    if (env) return env; // set but blank: no index (offline, tests)
+    return "https://raw.githubusercontent.com/MealKit-Engine/MealKit-Releases/main/index.json";
+}
+
+std::string repoFolderName(const std::string& address) {
+    std::string name = address;
+    while (!name.empty() && (name.back() == '/' || name.back() == '\\' || name.back() == ' ')) name.pop_back();
+    const size_t slash = name.find_last_of("/\\:");
+    if (slash != std::string::npos) name = name.substr(slash + 1);
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, ".git") == 0) name.resize(name.size() - 4);
+    for (char& c : name)
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.')) c = '_';
+    return name == "." || name == ".." ? std::string() : name;
 }
 
 std::string enginesRoot() { return joinPath(userDirectory(), "engines"); }
