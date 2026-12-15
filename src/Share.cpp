@@ -113,18 +113,24 @@ ShareResult Share::share(const std::string& title) {
     const std::string repo = githubRepoUrl(remote);
     std::string pr;
     const std::string prTitle = title.empty() ? "Changes from " + branch : title;
-    if (m_run({"gh", "pr", "view", branch, "--json", "url", "--jq", ".url"}, pr) == 0 && firstLine(pr).rfind("http", 0) == 0) {
-        r.url = firstLine(pr); // already open: the push updated it
+    std::vector<std::string> view = {"gh", "pr", "view", branch, "--json", "url", "--jq", ".url"};
+    if (!repo.empty()) view.insert(view.end(), {"--repo", repo.substr(19)}); // gh looks at the folder it runs in otherwise, which isn't the game's
+    const auto urlIn = [](const std::string& text) { // gh may print hints before the address
+        std::istringstream lines(text);
+        std::string line, url;
+        while (std::getline(lines, line))
+            if (trimmedText(line).rfind("http", 0) == 0) url = trimmedText(line);
+        return url;
+    };
+    if (m_run(view, pr) == 0 && !urlIn(pr).empty()) {
+        r.url = urlIn(pr); // already open: the push updated it
         r.opened = true;
     } else {
         std::string created;
         std::vector<std::string> args = {"gh", "pr", "create", "--base", main, "--head", branch, "--title", prTitle, "--body", "Shared from MealKit Manager."};
         if (!repo.empty()) args.insert(args.end(), {"--repo", repo.substr(19)});
         if (m_run(args, created) == 0) {
-            std::istringstream lines(created);
-            std::string line;
-            while (std::getline(lines, line))
-                if (trimmedText(line).rfind("http", 0) == 0) r.url = trimmedText(line);
+            r.url = urlIn(created);
             r.opened = !r.url.empty();
         }
         if (r.url.empty() && !repo.empty()) r.url = repo + "/compare/" + main + "..." + branch + "?expand=1";
