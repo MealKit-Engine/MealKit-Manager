@@ -3,6 +3,7 @@
 // MealKit Manager screen: a launcher (docs/UX_REVIEW.md). A header with the Projects | Tools switch and the settings button (General, Engines),
 // the page below it, and a status strip only while a job runs or after one failed. Window/fonts/loop are in main.cpp.
 #include "Catalog.h"
+#include "Lfs.h"
 #include "Job.h"
 #include "Sync.h"
 
@@ -73,6 +74,7 @@ public:
     void showGetGame() { m_openGet = true; }        // --get-dialog
     void showLogin() { m_openLogin = true; }        // --login-dialog
     void showAccount() { m_openAccount = true; }    // --account-dialog
+    void showLocks(const std::string& folder) { requestRow(folder, RowAction::Locks); } // --locks-dialog <folder>
     // --sync-dialog <file,file>: the conflict dialog with these files (screen check; applying it would run a sync of no folder)
     void showSyncConflicts(const std::vector<std::string>& files) {
         m_syncFiles = files;
@@ -219,7 +221,7 @@ private:
     std::string m_pendingFavorite;
     bool m_pendingFavoriteOn = false;
     // Row actions (the row's buttons, Enter, double-click and the menu), run after the list is drawn
-    enum class RowAction { Open, Upgrade, InstallEngine, Locate, Sync };
+    enum class RowAction { Open, Upgrade, InstallEngine, Locate, Sync, Locks };
     std::string m_pendingAction;
     RowAction m_pendingKind = RowAction::Open;
     void requestRow(const std::string& folder, RowAction kind) {
@@ -238,6 +240,20 @@ private:
     char m_getAddress[512] = {};
     char m_getLocation[512] = {};
     void getGameDialog();
+    // Asset locks (Git LFS): who holds which file, lock and unlock. Every step is a "MealKitManager --locks/--lock/--unlock/--lockable" job
+    enum class LocksJob { None, List, Lockable, Act };
+    LocksJob m_locksJob = LocksJob::None;
+    bool m_locksListed = false; // the list has been read (a start is refused while another job runs, so the window retries)
+    bool m_openLocks = false;
+    std::string m_locksFolder;
+    std::vector<LfsLock> m_locks;
+    std::vector<std::string> m_lockable;
+    bool m_lockableLoaded = false;
+    char m_locksFilter[128] = {};
+    std::string m_locksMessage;
+    void locksDialog();
+    void startLocksJob(LocksJob what, const std::vector<std::string>& args);
+    void finishLocks();
     // Sign in to GitHub: the sync/get that needed it runs again once the login is done
     bool m_openLogin = false;
     bool m_jobLogin = false;

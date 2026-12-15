@@ -41,6 +41,9 @@ bool Job::start(const std::string& label, std::vector<std::string> args) {
         m_exitCode = runProcess(args, m_output);
         m_finished = true;
         m_running = false;
+        SDL_Event wake{};
+        wake.type = SDL_EVENT_USER; // an idle window redraws and sees the result without a mouse move
+        SDL_PushEvent(&wake);
     });
     return true;
 }

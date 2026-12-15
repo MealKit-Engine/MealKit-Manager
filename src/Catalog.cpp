@@ -256,6 +256,8 @@ Toolchain parseToolchain(const std::string& output) {
             t.visualStudio = path;
         } else if (f[0] == "github") {
             t.githubAccount = ok ? path : std::string();
+        } else if (f[0] == "lfs") {
+            t.lfs = ok;
         } else if (f[0] == "git") {
             t.git = ok;
         } else if (f[0] == "dxc") {

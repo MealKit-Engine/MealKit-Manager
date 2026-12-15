@@ -116,6 +116,7 @@ struct Toolchain {
     bool checked = false;
     bool compiler = false; // Visual Studio or Build Tools with the C++ x64 tools
     std::string githubAccount; // who git is signed in to GitHub as (blank: nobody, or not known)
+    bool lfs = true;           // git-lfs is installed (true until a check says otherwise)
     bool git = true;       // git is what Get Game and Sync run (true until a check says otherwise: old install.ps1 has no git line)
     std::string visualStudio;
     bool dxc = false; // the engine downloads DXC on the first build (cmake/Dxc.cmake)
@@ -144,7 +145,7 @@ EngineTemplates engineTemplates(const std::string& engineDirectory);
 inline constexpr const char* kInstallToolsCommand =
     "winget install Microsoft.VisualStudio.2022.BuildTools --override \"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\"";
 #else
-inline constexpr const char* kInstallToolsCommand = "sudo apt install build-essential cmake ninja-build git"; // Debian/Ubuntu; other distros have the same packages
+inline constexpr const char* kInstallToolsCommand = "sudo apt install build-essential cmake ninja-build git git-lfs"; // Debian/Ubuntu; other distros have the same packages
 #endif
 
 // "0.9.4" → "0.9" (blank if not a version)

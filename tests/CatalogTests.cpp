@@ -2,6 +2,7 @@
 //   mkmanager_tests   PASS or FAILED at the end
 #include "Catalog.h"
 #include "Strings.h"
+#include "Lfs.h"
 #include "Sync.h"
 
 #include <mkkit/StringsTest.h>
@@ -463,6 +464,26 @@ void testSync(const fs::path& root) {
     CHECK(gitOut(b, {"status", "--porcelain"}).empty() && gitOut(b, {"log", "-1", "--format=%s"}).find("Sync") == 0);
 }
 
+void testLfs() {
+    const std::vector<LfsLock> parsed = parseLfsLocks("O art/a.blend\talice\tID:1\n  assets/b.glb\tbob\tID:2\nwarning: something\n");
+    CHECK(parsed.size() == 2);
+    CHECK(parsed[0].mine && parsed[0].path == "art/a.blend" && parsed[0].owner == "alice");
+    CHECK(!parsed[1].mine && parsed[1].path == "assets/b.glb" && parsed[1].owner == "bob");
+    CHECK(parsed[0].path == parseLockLines(formatLocks(parsed))[0].path && parseLockLines(formatLocks(parsed))[1].owner == "bob");
+    CHECK(lfsQuota("batch response: This repository is over its data quota. Account responsible for LFS bandwidth should purchase more data packs"));
+    CHECK(!lfsQuota("fatal: unable to access: Could not resolve host"));
+    CHECK(needsLogin("batch response: Authorization error: https://github.com/a/b.git/info/lfs/objects/batch"));
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "mkmanager_lfs_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    CHECK(!repoUsesLfs(dir.string()));
+    std::ofstream(dir / ".gitattributes") << "# *.png filter=lfs diff=lfs merge=lfs -text\n*.txt text\n";
+    CHECK(!repoUsesLfs(dir.string())); // a commented-out rule is not a rule
+    std::ofstream(dir / ".gitattributes", std::ios::app) << "*.blend filter=lfs diff=lfs merge=lfs -text\n";
+    CHECK(repoUsesLfs(dir.string()));
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
     const fs::path root = fs::temp_directory_path() / "mkmanager_tests";
     std::error_code ec;
@@ -476,6 +497,7 @@ int main() {
     testTemplates(root);
     testRepoFolderName();
     testSync(root / "sync");
+    testLfs();
     fs::remove_all(root, ec);
     std::printf(g_failures ? "FAILED (%d)\n" : "PASS\n", g_failures);
     return g_failures ? 1 : 0;

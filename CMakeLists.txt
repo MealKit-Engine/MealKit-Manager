@@ -32,7 +32,7 @@ set(MKKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mkkit" CACHE PATH "MkKit 
 add_subdirectory(${MKKIT_DIR} ${CMAKE_CURRENT_BINARY_DIR}/mkkit)
 
 # Data layer (no window, used by tests)
-add_library(mkmanager_core STATIC src/Catalog.h src/Catalog.cpp src/Strings.h src/Strings.cpp src/Sync.h src/Sync.cpp)
+add_library(mkmanager_core STATIC src/Catalog.h src/Catalog.cpp src/Strings.h src/Strings.cpp src/Sync.h src/Sync.cpp src/Lfs.h src/Lfs.cpp)
 target_include_directories(mkmanager_core PUBLIC src)
 target_link_libraries(mkmanager_core PUBLIC mkcontract mkkit_strings)
 target_compile_features(mkmanager_core PUBLIC cxx_std_20)

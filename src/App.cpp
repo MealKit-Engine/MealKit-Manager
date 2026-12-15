@@ -132,11 +132,11 @@ void App::frame() {
 
 // No C++ compiler: game code (the game DLL) can't be built here. Shown on the [Projects] and [Engines] tabs
 void App::toolchainBanner() {
-    if (!m_toolchain.checked || (m_toolchain.compiler && m_toolchain.git)) return;
+    if (!m_toolchain.checked || (m_toolchain.compiler && m_toolchain.git && m_toolchain.lfs)) return;
     const ImVec4 warn = theme::warning();
     if (m_toolchain.compiler) { // only git is missing
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(warn, "%s", tr("git isn't installed: Get Game and Sync need it."));
+        ImGui::TextColored(warn, "%s", tr("git or git-lfs isn't installed: Get Game and Sync need them."));
         ImGui::SameLine();
         ImGui::BeginDisabled(m_job.running());
 #ifdef _WIN32
@@ -179,6 +179,10 @@ void App::finishJob() {
     if (m_jobAvatar) { // silent: the circle shows the picture once the file is there (or the first letter if the download failed)
         m_jobAvatar = false;
         m_avatarLoaded.clear();
+        return;
+    }
+    if (m_locksJob != LocksJob::None) {
+        finishLocks();
         return;
     }
     if (m_jobSetup) { // git or the compiler was installed: look again (a new git isn't on this process's PATH yet)
@@ -385,7 +389,7 @@ void App::setStatus(const std::string& text, bool error) {
 // The status strip shows only while a job the user started runs (the start-up toolchain check and release list stay silent),
 // for a few seconds after a success, and until closed after a failure
 bool App::statusVisible() const {
-    if (m_job.running()) return !m_jobChecksToolchain && !m_jobListsReleases && !m_jobAvatar;
+    if (m_job.running()) return !m_jobChecksToolchain && !m_jobListsReleases && !m_jobAvatar && m_locksJob == LocksJob::None;
     if (m_status.empty()) return false;
     return m_statusError || ImGui::GetTime() - m_statusTime < 4.0;
 }
@@ -434,6 +438,7 @@ void App::drawWindow() {
     syncDialog();
     getGameDialog();
     loginDialog();
+    locksDialog();
     accountDialog();
     loginWaitDialog();
     settingsPopup();
@@ -753,6 +758,7 @@ void App::projectMenu(const Project& p, bool busy) {
     ImGui::BeginDisabled(busy || !p.valid);
     if (ImGui::MenuItem(tr("Open in Editor"), m_shell.commands.shortcutOf("Open in Editor").c_str())) requestRow(p.directory, RowAction::Open);
     if (ImGui::MenuItem(tr("Sync"))) requestRow(p.directory, RowAction::Sync);
+    if (repoUsesLfs(p.directory) && ImGui::MenuItem(tr("Locks..."))) requestRow(p.directory, RowAction::Locks);
     ImGui::EndDisabled();
     openWithMenu(p, busy);
     ImGui::Separator();
@@ -894,6 +900,17 @@ void App::projectsTab() {
             if (!sameDirectory(p.directory, folder) || !p.valid) continue;
             if (action == RowAction::Open) openProject(p);
             else if (action == RowAction::Sync) startSync(p);
+            else if (action == RowAction::Locks) {
+                m_locksFolder = p.directory;
+                m_locks.clear();
+                m_lockable.clear();
+                m_lockableLoaded = false;
+                m_locksListed = false;
+                m_locksMessage.clear();
+                m_locksFilter[0] = 0;
+                m_openLocks = true;
+                startLocksJob(LocksJob::List, {"--locks", p.directory});
+            }
             else if (action == RowAction::Upgrade) {
                 if (const Engine* engine = m_catalog.engineFor(p))
                     runScript(tr("Upgrade"), pathJoin(engine->directory, "tools/upgrade_project.ps1"), {"-Project", p.directory});

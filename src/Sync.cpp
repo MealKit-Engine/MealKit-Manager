@@ -1,6 +1,7 @@
 #include "Sync.h"
 
 #include "Catalog.h"
+#include "Lfs.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -40,7 +41,7 @@ bool mentions(const std::string& text, std::initializer_list<const char*> words)
 bool needsLogin(const std::string& output) {
     return mentions(output, {"Authentication failed", "could not read Username", "could not read Password", "terminal prompts disabled",
                              "Invalid username or password", "Repository not found", "Permission denied (publickey)", "The requested URL returned error: 403",
-                             "Support for password authentication was removed"});
+                             "Support for password authentication was removed", "Authorization error", "Bad credentials"});
 }
 
 bool gitAvailable(const Runner& run) {
@@ -119,6 +120,18 @@ bool Sync::prepare(SyncResult& error) {
         const char* user = std::getenv("USERNAME");
         if (!user || !*user) user = std::getenv("USER");
         m_identity = {"-c", std::string("user.name=") + (user && *user ? user : "MealKit user"), "-c", "user.email=mealkit-manager@localhost"};
+    }
+    // LFS files (art sources, big assets): this PC needs git-lfs set up for the repository, or they'd be committed as plain files and received as pointers
+    if (repoUsesLfs(m_directory)) {
+        if (!lfsAvailable(m_run)) {
+            error = fail(SyncState::Failed, "this game keeps big files with Git LFS and git-lfs isn't installed on this PC (Git for Windows includes it; Linux: install the git-lfs package)");
+            return false;
+        }
+        std::string lfsOut;
+        if (!lfsInstall(m_directory, m_run, lfsOut)) {
+            error = fail(SyncState::Failed, "git lfs install failed: " + trimmed(lfsOut));
+            return false;
+        }
     }
     return true;
 }
@@ -256,6 +269,11 @@ SyncResult Sync::finish(int attempt) {
 
     SyncResult r = fail(SyncState::Done, std::string());
     r.sent = sent;
+    if (repoUsesLfs(m_directory)) { // locks I still hold: the sync's last word reminds of them (a failed ask is no reason to fail the sync)
+        std::vector<LfsLock> locks;
+        std::string ignored;
+        if (LfsLocks(m_directory, m_run).list(locks, ignored)) r.heldLocks = static_cast<int>(std::count_if(locks.begin(), locks.end(), [](const LfsLock& l) { return l.mine; }));
+    }
     return r;
 }
 
@@ -287,6 +305,7 @@ int syncExitCode(SyncState state) {
 
 std::string formatSyncResult(const SyncResult& result) {
     std::string out = std::string("SYNC ") + stateName(result.state) + " received=" + std::to_string(result.received) + " sent=" + std::to_string(result.sent) + "\n";
+    if (result.heldLocks >= 0) out += "LOCKS " + std::to_string(result.heldLocks) + "\n";
     for (const std::string& file : result.conflicts) out += "CONFLICT " + file + "\n";
     if (!result.detail.empty()) out += "DETAIL " + result.detail.substr(0, result.detail.find('\n')) + "\n";
     return out + "\n" + result.log;
@@ -308,6 +327,8 @@ SyncResult parseSyncResult(const std::string& output) {
             if (sent.rfind("sent=", 0) == 0) r.sent = std::atoi(sent.c_str() + 5);
         } else if (found && line.rfind("CONFLICT ", 0) == 0) {
             r.conflicts.push_back(line.substr(9));
+        } else if (found && line.rfind("LOCKS ", 0) == 0) {
+            r.heldLocks = std::atoi(line.c_str() + 6);
         } else if (found && line.rfind("DETAIL ", 0) == 0) {
             r.detail = line.substr(7);
         }

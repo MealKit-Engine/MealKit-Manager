@@ -72,8 +72,8 @@ void App::accountDialog() {
     }
     const bool signedIn = !m_toolchain.githubAccount.empty();
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
-    if (!m_toolchain.git) {
-        ImGui::TextColored(theme::warning(), "%s", tr("git isn't installed: Get Game and Sync need it."));
+    if (!m_toolchain.git || !m_toolchain.lfs) {
+        ImGui::TextColored(theme::warning(), "%s", tr("git or git-lfs isn't installed: Get Game and Sync need them."));
     } else if (signedIn) {
         ImGui::TextUnformatted(trf("Signed in as %s", m_toolchain.githubAccount.c_str()).c_str());
         ImGui::TextDisabled("%s", tr("Private games and uploading your changes use this account."));
@@ -86,12 +86,12 @@ void App::accountDialog() {
     bool close = false;
     ImGui::BeginDisabled(m_job.running());
 #ifdef _WIN32
-    if (!m_toolchain.git && actionButton(kIconDownload, tr("Install git"), true)) {
+    if ((!m_toolchain.git || !m_toolchain.lfs) && actionButton(kIconDownload, tr("Install git"), true)) {
         startSetup("git");
         close = true;
     }
 #endif
-    if (m_toolchain.git) {
+    if (m_toolchain.git && m_toolchain.lfs) {
         if (actionButton(kIconSync, signedIn ? tr("Sign in again") : tr("Sign in"), !signedIn)) {
             startLogin();
             close = true;
@@ -108,6 +108,126 @@ void App::accountDialog() {
     ImGui::SameLine();
     if (actionButton(kIconCancel, tr("Close")) || mkkit::cancelPressed()) close = true;
     if (close) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+void App::startLocksJob(LocksJob what, const std::vector<std::string>& args) {
+    std::vector<std::string> command = {managerExe()};
+    command.insert(command.end(), args.begin(), args.end());
+    if (!m_job.start(tr("Locks"), command)) return;
+    m_locksJob = what;
+}
+
+void App::finishLocks() {
+    const LocksJob what = std::exchange(m_locksJob, LocksJob::None);
+    const std::string output = m_job.output();
+    if (m_job.exitCode() == 6) { // asked for a sign-in: the locks live on the server
+        m_locksMessage = tr("GitHub asked for a sign-in.");
+        m_openLogin = true;
+        return;
+    }
+    if (m_job.exitCode() != 0) {
+        m_locksMessage = output.empty() ? tr("The lock command failed.") : output;
+        if (what == LocksJob::Act) startLocksJob(LocksJob::List, {"--locks", m_locksFolder}); // show what the server says now
+        return;
+    }
+    if (what == LocksJob::List) {
+        m_locks = parseLockLines(output);
+        m_locksListed = true;
+        if (!m_lockableLoaded) startLocksJob(LocksJob::Lockable, {"--lockable", m_locksFolder});
+    } else if (what == LocksJob::Lockable) {
+        m_lockable.clear();
+        for (size_t at = 0; at < output.size();) {
+            const size_t end = output.find('\n', at);
+            const std::string line = output.substr(at, end == std::string::npos ? std::string::npos : end - at);
+            if (line.rfind("PATH ", 0) == 0) m_lockable.push_back(line.substr(5));
+            if (end == std::string::npos) break;
+            at = end + 1;
+        }
+        m_lockableLoaded = true;
+    } else { // a lock or unlock went through: read the list again
+        m_locksMessage.clear();
+        startLocksJob(LocksJob::List, {"--locks", m_locksFolder});
+    }
+}
+
+// The Locks window of a game: locked files with their owners (mine can be unlocked), and the lockable files to lock
+void App::locksDialog() {
+    if (m_openLocks) {
+        ImGui::OpenPopup("##locks");
+        m_openLocks = false;
+    }
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    ImGui::SetNextWindowSize(ImVec2(620.0f * dpi, 520.0f * dpi), ImGuiCond_Appearing);
+    if (!beginDialog("##locks", ImGuiWindowFlags_NoTitleBar)) return;
+    {
+        theme::FontScope font(theme::kBody, true);
+        ImGui::TextUnformatted(trf("Locks: %s", folderName(m_locksFolder).c_str()).c_str());
+    }
+    ImGui::TextDisabled("%s", tr("Lock a file before you edit it: nobody else can change it until you unlock it."));
+    if (!m_locksListed && m_locksJob == LocksJob::None && !m_job.running() && m_locksMessage.empty())
+        startLocksJob(LocksJob::List, {"--locks", m_locksFolder}); // the first start was refused while another job ran
+    const bool busy = m_job.running();
+    if (!m_locksMessage.empty()) ImGui::TextColored(theme::warning(), "%s", m_locksMessage.c_str());
+    ImGui::Spacing();
+
+    ImGui::TextUnformatted(trf("Locked files (%d)", static_cast<int>(m_locks.size())).c_str());
+    const float listHeight = 150.0f * dpi;
+    if (ImGui::BeginChild("##lockedlist", ImVec2(0, listHeight), ImGuiChildFlags_Borders)) {
+        if (m_locks.empty()) ImGui::TextDisabled("%s", busy ? tr("Loading...") : tr("Nothing is locked."));
+        for (size_t i = 0; i < m_locks.size(); ++i) {
+            const LfsLock& lock = m_locks[i];
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(lock.path.c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", lock.mine ? tr("you") : lock.owner.c_str());
+            if (lock.mine) {
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - 90.0f * dpi);
+                ImGui::BeginDisabled(busy);
+                if (iconButton(kIconRemove, tr("Unlock"), true)) startLocksJob(LocksJob::Act, {"--unlock", m_locksFolder, lock.path});
+                ImGui::EndDisabled();
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::Spacing();
+
+    ImGui::TextUnformatted(tr("Lock a file"));
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##lockfilter", tr("Part of the file name"), m_locksFilter, sizeof(m_locksFilter));
+    if (ImGui::BeginChild("##lockablelist", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 1.4f), ImGuiChildFlags_Borders)) {
+        if (!m_lockableLoaded) ImGui::TextDisabled("%s", tr("Loading..."));
+        else if (m_lockable.empty()) ImGui::TextDisabled("%s", tr("This game has no lockable files yet."));
+        int shown = 0;
+        for (size_t i = 0; i < m_lockable.size() && shown < 60; ++i) {
+            const std::string& path = m_lockable[i];
+            if (!containsNoCase(path, m_locksFilter)) continue;
+            const bool locked = std::any_of(m_locks.begin(), m_locks.end(), [&](const LfsLock& l) { return l.path == path; });
+            ++shown;
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(path.c_str());
+            if (!locked) {
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - 90.0f * dpi);
+                ImGui::BeginDisabled(busy);
+                if (iconButton(kIconAdd, tr("Lock"), true)) startLocksJob(LocksJob::Act, {"--lock", m_locksFolder, path});
+                ImGui::EndDisabled();
+            }
+            ImGui::PopID();
+        }
+        if (shown == 60) ImGui::TextDisabled("%s", tr("Type part of the name to narrow the list."));
+    }
+    ImGui::EndChild();
+    ImGui::BeginDisabled(busy);
+    if (actionButton(kIconRefresh, tr("Refresh"))) {
+        m_lockableLoaded = false;
+        startLocksJob(LocksJob::List, {"--locks", m_locksFolder});
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (actionButton(kIconCancel, tr("Close")) || mkkit::cancelPressed()) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 

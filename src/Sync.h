@@ -33,6 +33,7 @@ struct SyncResult {
     std::vector<std::string> conflicts;  // Conflicts: files, relative to the project folder
     int received = 0;                    // commits that came in
     int sent = 0;                        // commits that went out
+    int heldLocks = -1;                  // LFS locks this account still holds after a Done sync (-1: not asked / no LFS)
 };
 
 struct SyncHooks {

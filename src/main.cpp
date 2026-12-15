@@ -11,6 +11,7 @@
 //   MealKitManager --uninstall [--yes]                                 remove the installed Manager, its shortcuts and its Installed apps entry
 //   MealKitManager --version
 #include "App.h"
+#include "Lfs.h"
 #include "Theme.h"
 #include "Strings.h"
 #include "SyncGlue.h"
@@ -176,6 +177,11 @@ int getGame(mkmanager::Catalog& catalog, const std::string& address, const std::
         return 1;
     }
     SDL_setenv_unsafe("GIT_TERMINAL_PROMPT", "0", 1); // no hidden password question: a private repository fails with a message instead of waiting
+    // Games keep big files with Git LFS: without git-lfs the clone would hold pointer text instead of the files
+    if (!mkmanager::lfsAvailable(mkmanager::runProcess)) {
+        std::printf("git-lfs isn't installed on this PC (Git for Windows includes it; Linux: install the git-lfs package). Install it, then get the game again.\n");
+        return 1;
+    }
     mkmanager::Job clone;
     clone.start("get game", {"git", "clone", "--", address, destination});
     while (!clone.takeFinished()) SDL_Delay(50);
@@ -186,6 +192,19 @@ int getGame(mkmanager::Catalog& catalog, const std::string& address, const std::
             return 6;
         }
         return 1;
+    }
+    if (mkmanager::repoUsesLfs(destination)) { // set the repository up and make sure the files themselves are here (a global git-lfs setup may be missing)
+        std::string lfsOut;
+        if (!mkmanager::lfsInstall(destination, mkmanager::runProcess, lfsOut) ||
+            mkmanager::runProcess({"git", "-C", destination, "lfs", "pull"}, lfsOut) != 0) {
+            std::printf("%scloned %s, but its LFS files couldn't be downloaded%s\n", lfsOut.c_str(), destination.c_str(),
+                        mkmanager::lfsQuota(lfsOut) ? " (the repository's LFS data quota is used up)" : "");
+            if (mkmanager::needsLogin(lfsOut)) {
+                std::printf("LOGIN-NEEDED\n");
+                return 6;
+            }
+            return 1;
+        }
     }
     catalog.addRecent(destination);
     mkmanager::Project project;
@@ -215,6 +234,36 @@ int syncCommand(const std::string& folder, const std::map<std::string, bool>& ch
     mkmanager::SyncResult result = abort ? sync.abort() : choices.empty() ? sync.start() : sync.resolve(choices);
     std::printf("%s", mkmanager::formatSyncResult(result).c_str());
     return mkmanager::syncExitCode(result.state);
+}
+
+// --locks / --lock / --unlock / --lockable: the Locks window runs these as jobs (Git LFS file locks; the same sign-in as pushing)
+//   --locks <folder>              LOCK<TAB>mine|other<TAB>path<TAB>owner per lock
+//   --lock <folder> <path>        takes the lock; --unlock <folder> <path> [--force] gives it back
+//   --lockable <folder>           PATH <file> per file marked lockable in .gitattributes
+int lockCommand(const std::string& what, const std::string& folder, const std::string& path, bool force) {
+    SDL_setenv_unsafe("GIT_TERMINAL_PROMPT", "0", 1);
+    mkmanager::LfsLocks locks(folder, mkmanager::runProcess);
+    std::string error;
+    if (what == "lockable") {
+        for (const std::string& file : locks.lockable()) std::printf("PATH %s\n", file.c_str());
+        return 0;
+    }
+    bool ok = false;
+    if (what == "list") {
+        std::vector<mkmanager::LfsLock> list;
+        ok = locks.list(list, error);
+        if (ok) std::printf("%s", mkmanager::formatLocks(list).c_str());
+    } else if (what == "lock") {
+        ok = locks.lock(path, error);
+    } else {
+        ok = locks.unlock(path, force, error);
+    }
+    if (!ok) {
+        std::printf("%s\n", error.c_str());
+        if (mkmanager::needsLogin(error)) std::printf("LOGIN-NEEDED\n");
+        return mkmanager::needsLogin(error) ? 6 : 1;
+    }
+    return 0;
 }
 
 // A downloaded Manager package (scripts\package.ps1) has a SETUP file beside the exe. Run from there, the Manager installs itself into
@@ -342,6 +391,8 @@ int main(int argc, char** argv) {
     std::string engine, newName, newPath, newTemplate, newModules, open;
     mkkit::CommonArgs common; // --frames, --capture, --lang (mkkit/AppFrame.h)
     bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false, getDialog = false, loginOnly = false, logoutOnly = false, loginDialog = false, accountDialog = false;
+    std::string lockWhat, lockFolder, lockPath, locksDialogFolder;
+    bool lockForce = false;
     std::string loginCodeFile, installVersion, installTool, askEngine, getAddress, syncFolder, syncDialog;
     std::map<std::string, bool> syncChoices;
     bool syncAbort = false;
@@ -366,6 +417,12 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--settings") == 0) settings = true;
         else if (std::strcmp(argv[i], "--new-dialog") == 0) newDialog = true;
         else if (std::strcmp(argv[i], "--get-dialog") == 0) getDialog = true;
+        else if (std::strcmp(argv[i], "--locks") == 0 && i + 1 < argc) lockWhat = "list", lockFolder = argv[++i];
+        else if (std::strcmp(argv[i], "--locks-dialog") == 0 && i + 1 < argc) locksDialogFolder = argv[++i];
+        else if (std::strcmp(argv[i], "--lockable") == 0 && i + 1 < argc) lockWhat = "lockable", lockFolder = argv[++i];
+        else if (std::strcmp(argv[i], "--lock") == 0 && i + 2 < argc) lockWhat = "lock", lockFolder = argv[i + 1], lockPath = argv[i + 2], i += 2;
+        else if (std::strcmp(argv[i], "--unlock") == 0 && i + 2 < argc) lockWhat = "unlock", lockFolder = argv[i + 1], lockPath = argv[i + 2], i += 2;
+        else if (std::strcmp(argv[i], "--force") == 0) lockForce = true;
         else if (std::strcmp(argv[i], "--login") == 0) loginOnly = true;
         else if (std::strcmp(argv[i], "--logout") == 0) logoutOnly = true;
         else if (std::strcmp(argv[i], "--account-dialog") == 0) accountDialog = true;
@@ -384,6 +441,7 @@ int main(int argc, char** argv) {
     }
     if (uninstall) return uninstallManager(assumeYes);
     if (!syncFolder.empty()) return syncCommand(syncFolder, syncChoices, syncAbort);
+    if (!lockWhat.empty()) return lockCommand(lockWhat, lockFolder, lockPath, lockForce);
     if (loginOnly) return loginCommand(loginCodeFile);
     if (logoutOnly) return logoutCommand();
     removeOldExe();
@@ -434,6 +492,7 @@ int main(int argc, char** argv) {
         if (getDialog) app.showGetGame();
         if (loginDialog) app.showLogin();
         if (accountDialog) app.showAccount();
+        if (!locksDialogFolder.empty()) app.showLocks(locksDialogFolder);
         if (!askEngine.empty()) app.showEngineInstall(askEngine);
         if (!syncDialog.empty()) {
             std::vector<std::string> files;

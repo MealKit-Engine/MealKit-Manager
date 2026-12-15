@@ -16,6 +16,7 @@
 #                                                                            and registers it in Windows "Installed apps" (uninstall entry)
 #   install.ps1 check                                                      → compiler<TAB>ok|missing<TAB><Visual Studio folder>
 #                                                                            git<TAB>ok|missing<TAB><git>
+#                                                                            lfs<TAB>ok|missing<TAB><version> (git-lfs: big game files)
 #                                                                            github<TAB>ok|none<TAB><the GitHub account name git signs in with>
 #                                                                            dxc<TAB>ok|missing<TAB><dxc.exe>
 #   install.ps1 setup -Name git|compiler                                  → winget install of Git for Windows / Visual Studio Build Tools with C++ (Windows asks permission);
@@ -175,6 +176,12 @@ function Find-GitHubAccount {
     }
     return ""
 }
+function Find-Lfs([string]$gitPath) {
+    if (-not $gitPath) { return "" }
+    $v = & $gitPath lfs version 2>$null
+    if ($LASTEXITCODE -eq 0 -and $v) { return [string]($v | Select-Object -First 1) }
+    return ""
+}
 function Find-Git {
     $g = Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($g) { return $g.Source }
@@ -183,7 +190,7 @@ function Find-Git {
     return ""
 }
 if ($Command -eq "setup") {
-    if ($onLinux) { Fail "Run this in a terminal: sudo apt install build-essential cmake ninja-build git" }
+    if ($onLinux) { Fail "Run this in a terminal: sudo apt install build-essential cmake ninja-build git git-lfs" }
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail "winget isn't available. Install App Installer from the Microsoft Store, or install $Name by hand." }
     $wingetArgs = switch ($Name) {
         "git" { @("install", "--id", "Git.Git", "-e") }
@@ -273,6 +280,8 @@ if ($Command -eq "check" -and $onLinux) {
     $gitPath = Find-Git
     if ($gitPath) { $missing = $missing } else { }
     Write-Output "git`t$(if ($gitPath) { 'ok' } else { 'missing' })`t$gitPath"
+    $lfs = Find-Lfs $gitPath
+    Write-Output "lfs`t$(if ($lfs) { 'ok' } else { 'missing' })`t$lfs"
     $account = Find-GitHubAccount
     Write-Output "github`t$(if ($account) { 'ok' } else { 'none' })`t$account"
     Write-Output "dxc`tok`tnot needed on Linux"
@@ -289,6 +298,8 @@ if ($Command -eq "check") {
     Write-Output ("compiler`t{0}`t{1}" -f $(if ($vs) { "ok" } else { "missing" }), $vs)
     $gitPath = Find-Git
     Write-Output "git`t$(if ($gitPath) { 'ok' } else { 'missing' })`t$gitPath"
+    $lfs = Find-Lfs $gitPath
+    Write-Output "lfs`t$(if ($lfs) { 'ok' } else { 'missing' })`t$lfs"
     $account = Find-GitHubAccount
     Write-Output "github`t$(if ($account) { 'ok' } else { 'none' })`t$account"
     # DXC: the engine's cmake/Dxc.cmake downloads it here on the first build
