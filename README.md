@@ -71,3 +71,5 @@ Every action is in one command table: Ctrl+P opens the command palette, F1 lists
 The project list has [Get Game...] (a git address and a folder: `--get`) and a Sync button on every project that lives in a git repository (`--sync`). `--get-dialog` opens the Get Game window for screen checks.
 
 A private repository (or one without push rights) makes `--get`/`--sync` stop with `LOGIN-NEEDED` / `SYNC login-needed` (exit code 6); the screen offers [Sign in to GitHub] (`--login`: `install.ps1 login`, Git Credential Manager's browser sign-in, else `gh auth login`) and runs the action again. `install.ps1 check` reports git too; `install.ps1 setup -Name git|compiler` installs them with winget (the banner's [Install] buttons, Windows). `--login-dialog` is for screen checks.
+
+The header's profile circle (left of Settings) shows the GitHub account git signs in with (its public picture, cached in the user folder; `install.ps1 avatar`) and opens the account window: sign in, sign out (`--logout`, `install.ps1 logout`) and git. `--account-dialog` is for screen checks.

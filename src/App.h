@@ -72,6 +72,7 @@ public:
     void showNewProject() { m_openNew = true; }     // --new-dialog
     void showGetGame() { m_openGet = true; }        // --get-dialog
     void showLogin() { m_openLogin = true; }        // --login-dialog
+    void showAccount() { m_openAccount = true; }    // --account-dialog
     // --sync-dialog <file,file>: the conflict dialog with these files (screen check; applying it would run a sync of no folder)
     void showSyncConflicts(const std::vector<std::string>& files) {
         m_syncFiles = files;
@@ -245,6 +246,16 @@ private:
     bool m_jobSetup = false;
     std::string m_loginRetrySync; // project folder to sync again, or blank
     bool m_loginRetryGet = false;
+    bool m_openAccount = false;
+    bool m_jobAvatar = false;
+    std::string m_avatarFor;         // the account whose picture was asked for (once per account and start)
+    SDL_Texture* m_avatar = nullptr; // its picture, loaded from the user folder
+    std::string m_avatarLoaded;
+    std::string avatarFile() const;
+    SDL_Texture* avatarTexture();
+    bool m_jobLogout = false;
+    void accountDialog(); // the profile circle in the header opens it: who is signed in, sign in/out, git
+    void startLogout();
     void loginDialog();
     void loginWaitDialog(); // while the browser sign-in runs: the one-time code and a button to the page
     std::string loginCodeFile() const;

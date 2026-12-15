@@ -22,6 +22,8 @@
 #                                                                            last line: installed<TAB><name>
 #   install.ps1 login [-Out <file>]                                        → sign in to GitHub for git: Git Credential Manager (Git for Windows) opens the browser,
 #                                                                            else the GitHub CLI; the credential stays in git's own helper
+#   install.ps1 avatar -Name <account> -Out <file.png>                    → downloads the account's public GitHub picture (github.com/<account>.png, 120 px)
+#   install.ps1 logout                                                     → sign out of GitHub: the GitHub CLI's login and Git Credential Manager's account (the other tools' logins stay)
 #   install.ps1 update -Index <url|path> -To <folder>                      → the index's "manager" entry: download, SHA-256, replace the files in To
 #                                                                            (the running exe is renamed to MealKitManager.old.exe), last line: updated<TAB><version>
 #   install.ps1 uninstall -To <folder> [-WaitPid <pid>]                    → waits for that process to quit, removes the shortcuts, the uninstall entry
@@ -29,7 +31,7 @@
 # MEALKIT_SHORTCUT_DIR puts both shortcuts in that folder instead, MEALKIT_UNINSTALL_KEY renames the uninstall entry (tests).
 # The index is engine tools\release_index.ps1's format 1. url may be http(s), file:/// or a plain path (local tests).
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "self", "shortcuts", "check", "setup", "login", "update", "uninstall")][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "self", "shortcuts", "check", "setup", "login", "logout", "avatar", "update", "uninstall")][string]$Command,
     [string]$Name = "",
     [string]$Index = "",
     [string]$Version = "",
@@ -192,6 +194,38 @@ if ($Command -eq "setup") {
     # 0 done; 0x8A15002B (-1978335189): already installed, nothing newer
     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) { Fail "winget failed for $Name (exit code $LASTEXITCODE)" }
     Write-Output "installed`t$Name"
+    exit 0
+}
+if ($Command -eq "avatar") {
+    if ($Name -notmatch '^[A-Za-z0-9-]+$' -or -not $Out) { Fail "avatar needs -Name <account> and -Out <file>" }
+    New-Item -ItemType Directory -Force (Split-Path -Parent $Out) | Out-Null
+    try { Invoke-WebRequest -Uri "https://github.com/$Name.png?size=120" -OutFile $Out -UseBasicParsing }
+    catch { Remove-Item -LiteralPath $Out -ErrorAction SilentlyContinue; Fail "Could not download the picture: $($_.Exception.Message)" }
+    Write-Output "avatar`t$Out"
+    exit 0
+}
+if ($Command -eq "logout") {
+    $done = $false
+    $gcm = Get-Command git-credential-manager -ErrorAction SilentlyContinue | Select-Object -First 1
+    $path = if ($gcm) { $gcm.Source } elseif ($env:ProgramFiles) { Join-Path $env:ProgramFiles "Git\mingw64\bin\git-credential-manager.exe" } else { "" }
+    if ($path -and (Test-Path $path)) {
+        $account = ((& $path github list 2>$null | Out-String).Trim() -split "\s+")[0]
+        if ($account) {
+            & $path github logout $account | Out-Null
+            if ($LASTEXITCODE -ne 0) { Fail "Git Credential Manager could not sign out (exit code $LASTEXITCODE)" }
+            $done = $true
+        }
+    }
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        & gh auth status --hostname github.com *> $null
+        if ($LASTEXITCODE -eq 0) {
+            "" | & gh auth logout --hostname github.com *> $null
+            if ($LASTEXITCODE -ne 0) { Fail "gh could not sign out (exit code $LASTEXITCODE)" }
+            $done = $true
+        }
+    }
+    if (-not $done) { Fail "Nobody is signed in." }
+    Write-Output "signed-out"
     exit 0
 }
 if ($Command -eq "login") {

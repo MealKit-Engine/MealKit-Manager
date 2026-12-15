@@ -51,6 +51,66 @@ void App::startLogin() {
     setStatus(tr("Finish signing in to GitHub in the browser window..."), false);
 }
 
+void App::startLogout() {
+    if (!m_job.start(tr("Sign out of GitHub"), {managerExe(), "--logout"})) return;
+    m_jobLogout = true;
+    m_jobOutput.clear();
+    setStatus(tr("Signing out of GitHub..."), false);
+}
+
+// The header's profile circle: the account, sign in or out, and git (what a sign-in needs)
+void App::accountDialog() {
+    if (m_openAccount) {
+        ImGui::OpenPopup("##account");
+        m_openAccount = false;
+    }
+    if (!beginDialog("##account", ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const float width = 420.0f * ImGui::GetStyle().FontScaleDpi;
+    {
+        theme::FontScope font(theme::kBody, true);
+        ImGui::TextUnformatted(tr("GitHub account"));
+    }
+    const bool signedIn = !m_toolchain.githubAccount.empty();
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    if (!m_toolchain.git) {
+        ImGui::TextColored(theme::warning(), "%s", tr("git isn't installed: Get Game and Sync need it."));
+    } else if (signedIn) {
+        ImGui::TextUnformatted(trf("Signed in as %s", m_toolchain.githubAccount.c_str()).c_str());
+        ImGui::TextDisabled("%s", tr("Private games and uploading your changes use this account."));
+    } else {
+        ImGui::TextUnformatted(tr("Not signed in."));
+        ImGui::TextDisabled("%s", tr("Sign in to receive private games and to upload your changes."));
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    bool close = false;
+    ImGui::BeginDisabled(m_job.running());
+#ifdef _WIN32
+    if (!m_toolchain.git && actionButton(kIconDownload, tr("Install git"), true)) {
+        startSetup("git");
+        close = true;
+    }
+#endif
+    if (m_toolchain.git) {
+        if (actionButton(kIconSync, signedIn ? tr("Sign in again") : tr("Sign in"), !signedIn)) {
+            startLogin();
+            close = true;
+        }
+        if (signedIn) {
+            ImGui::SameLine();
+            if (actionButton(kIconRemove, tr("Sign out"))) {
+                startLogout();
+                close = true;
+            }
+        }
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (actionButton(kIconCancel, tr("Close")) || mkkit::cancelPressed()) close = true;
+    if (close) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
 std::string App::loginCodeFile() const { return pathJoin(userDirectory(), "login_code.txt"); }
 
 // While the sign-in runs: the browser may have opened by itself (Git Credential Manager), or GitHub's device page needs the code shown here

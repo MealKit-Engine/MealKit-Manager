@@ -1,5 +1,6 @@
 // Manager window: commands, frame, header, project rename/move, Projects page.
 #include "AppShared.h"
+#include "ImageFile.h"
 #include "Logo.h"
 #include "ManagerLogo.h"
 
@@ -110,6 +111,12 @@ void App::frame() {
         m_toolchainRequested = true;
         if (m_job.start(tr("Toolchain check"), powershellArgs(installerScript(), {"check"}))) m_jobChecksToolchain = true;
     }
+    // The signed-in account's picture (a public file, cached in the user folder): fetched once per account
+    if (!m_job.running() && m_toolchain.checked && !m_toolchain.githubAccount.empty() && m_avatarFor != m_toolchain.githubAccount) {
+        m_avatarFor = m_toolchain.githubAccount;
+        if (!mkcontract::pathExists(avatarFile()) &&
+            m_job.start(tr("GitHub picture"), powershellArgs(installerScript(), {"avatar", "-Name", m_avatarFor, "-Out", avatarFile()}))) m_jobAvatar = true;
+    }
     // Release list at start too: the [Projects] tab offers the engine a project is missing
     if (!m_releasesFetched && !m_job.running() && !releaseIndex().empty()) {
         m_releasesFetched = true;
@@ -169,6 +176,11 @@ void App::toolchainBanner() {
 }
 
 void App::finishJob() {
+    if (m_jobAvatar) { // silent: the circle shows the picture once the file is there (or the first letter if the download failed)
+        m_jobAvatar = false;
+        m_avatarLoaded.clear();
+        return;
+    }
     if (m_jobSetup) { // git or the compiler was installed: look again (a new git isn't on this process's PATH yet)
         m_jobSetup = false;
         m_toolchainRequested = false;
@@ -181,6 +193,12 @@ void App::finishJob() {
         }
 #endif
         setStatus(m_job.exitCode() == 0 ? tr("Installed.") : trf("Install failed: %s", m_job.output().c_str()), m_job.exitCode() != 0);
+        return;
+    }
+    if (m_jobLogout) {
+        m_jobLogout = false;
+        m_toolchainRequested = false;
+        setStatus(m_job.exitCode() == 0 ? tr("Signed out of GitHub.") : trf("Sign-out failed: %s", m_job.output().c_str()), m_job.exitCode() != 0);
         return;
     }
     if (m_jobLogin) { // signed in: run again what asked for it
@@ -367,7 +385,7 @@ void App::setStatus(const std::string& text, bool error) {
 // The status strip shows only while a job the user started runs (the start-up toolchain check and release list stay silent),
 // for a few seconds after a success, and until closed after a failure
 bool App::statusVisible() const {
-    if (m_job.running()) return !m_jobChecksToolchain && !m_jobListsReleases;
+    if (m_job.running()) return !m_jobChecksToolchain && !m_jobListsReleases && !m_jobAvatar;
     if (m_status.empty()) return false;
     return m_statusError || ImGui::GetTime() - m_statusTime < 4.0;
 }
@@ -416,6 +434,7 @@ void App::drawWindow() {
     syncDialog();
     getGameDialog();
     loginDialog();
+    accountDialog();
     loginWaitDialog();
     settingsPopup();
     engineInstallPopup();
@@ -493,8 +512,37 @@ void App::header() {
         x += size.x + 2.0f * dpi;
     }
 
-    // Settings: the tooltip is only its shortcut; a dot while a newer Manager waits (Settings > General has [Update and Restart])
     const float button = height - 6.0f * dpi;
+    // Profile circle left of Settings: the GitHub account git signs in with (the first letter), a grey circle with a dot when nobody is
+    if (m_toolchain.checked && m_toolchain.git) {
+        const float diameter = button - 6.0f * dpi;
+        const ImVec2 box(origin.x + width - inset - button * 2.0f - 2.0f * dpi, origin.y + 3.0f * dpi);
+        ImGui::SetCursorScreenPos(box);
+        if (ImGui::InvisibleButton("##account", ImVec2(button, button))) m_openAccount = true;
+        const bool hover = ImGui::IsItemHovered();
+        const bool signedIn = !m_toolchain.githubAccount.empty();
+        const ImVec2 center(box.x + button * 0.5f, box.y + button * 0.5f);
+        const float radius = diameter * 0.5f + (hover ? 1.0f * dpi : 0.0f);
+        SDL_Texture* picture = signedIn ? avatarTexture() : nullptr;
+        if (picture) {
+            draw->AddImageRounded(ImTextureRef(reinterpret_cast<ImTextureID>(picture)), ImVec2(center.x - radius, center.y - radius), ImVec2(center.x + radius, center.y + radius),
+                                  ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, radius);
+        } else {
+            draw->AddCircleFilled(center, radius, ImGui::GetColorU32(signedIn ? theme::accent() : theme::gray(5)));
+        }
+        if (signedIn && !picture) {
+            theme::FontScope font(theme::kBody, true);
+            std::string letter(1, static_cast<char>(std::toupper(static_cast<unsigned char>(m_toolchain.githubAccount[0]))));
+            const ImVec2 t = ImGui::CalcTextSize(letter.c_str());
+            draw->AddText(ImVec2(center.x - t.x * 0.5f, center.y - t.y * 0.5f), IM_COL32(255, 255, 255, 255), letter.c_str());
+        } else if (!signedIn) {
+            draw->AddCircle(center, diameter * 0.5f * 0.45f, ImGui::GetColorU32(theme::gray(11)), 0, 1.5f * dpi);
+            draw->AddCircleFilled(ImVec2(box.x + button - 5.0f * dpi, box.y + 5.0f * dpi), 3.0f * dpi, ImGui::GetColorU32(theme::warning()));
+        }
+        ImGui::SetItemTooltip("%s", signedIn ? trf("GitHub: %s", m_toolchain.githubAccount.c_str()).c_str() : tr("GitHub: not signed in"));
+    }
+
+    // Settings: the tooltip is only its shortcut; a dot while a newer Manager waits (Settings > General has [Update and Restart])
     const ImVec2 gear(origin.x + width - inset - button + 4.0f * dpi, origin.y + 3.0f * dpi);
     ImGui::SetCursorScreenPos(gear);
     if (ImGui::InvisibleButton("##settings", ImVec2(button, button))) {
@@ -518,6 +566,23 @@ void App::header() {
 void App::pageTitle(const char* title) {
     theme::FontScope font(theme::kSubtitle, true);
     ImGui::TextUnformatted(title);
+}
+
+std::string App::avatarFile() const { return pathJoin(userDirectory(), "github_" + m_avatarFor + ".png"); }
+
+SDL_Texture* App::avatarTexture() {
+    const std::string account = m_toolchain.githubAccount;
+    if (account.empty() || !renderer) return nullptr;
+    if (m_avatarLoaded == account) return m_avatar;
+    m_avatarLoaded = account;
+    if (m_avatar) SDL_DestroyTexture(m_avatar);
+    m_avatar = nullptr;
+    if (SDL_Surface* surface = loadPicture(pathJoin(userDirectory(), "github_" + account + ".png"))) { // GitHub serves a JPEG whatever the name says
+        m_avatar = SDL_CreateTextureFromSurface(renderer, surface);
+        if (m_avatar) SDL_SetTextureScaleMode(m_avatar, SDL_SCALEMODE_LINEAR);
+        SDL_DestroySurface(surface);
+    }
+    return m_avatar;
 }
 
 bool App::actionButton(const char* glyph, const std::string& label, bool primary, const char* tooltip) {
@@ -786,17 +851,6 @@ void App::projectsTab() {
     if (actionButton(kIconAdd, tr("New Project"), true, m_shell.commands.shortcutOf("New Project").c_str())) m_openNew = true;
     ImGui::EndDisabled();
     ImGui::Dummy(ImVec2(0, 2.0f));
-    if (m_toolchain.checked && m_toolchain.git) { // who git signs in as: a private game or an upload needs this
-        ImGui::AlignTextToFramePadding();
-        if (m_toolchain.githubAccount.empty()) ImGui::TextColored(theme::gray(11), "%s", tr("GitHub: not signed in"));
-        else ImGui::TextColored(theme::gray(11), "%s", trf("GitHub: %s", m_toolchain.githubAccount.c_str()).c_str());
-        ImGui::SameLine();
-        ImGui::BeginDisabled(busy);
-        if (iconButton(kIconSync, m_toolchain.githubAccount.empty() ? tr("Sign in") : tr("Sign in again"), true,
-                       tr("Sign in to GitHub: needed for private games and for uploading your changes."), m_toolchain.githubAccount.empty() ? tr("Sign in") : tr("Sign in again")))
-            m_openLogin = true;
-        ImGui::EndDisabled();
-    }
     if (missing + temp > 0 && !m_search[0]) {
         // One quiet line, not a red warning: these are leftovers, not something wrong with the user's games
         std::string what;
