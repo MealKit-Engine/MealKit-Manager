@@ -19,7 +19,7 @@
 #                                                                            dxc<TAB>ok|missing<TAB><dxc.exe>
 #   install.ps1 setup -Name git|compiler                                  → winget install of Git for Windows / Visual Studio Build Tools with C++ (Windows asks permission);
 #                                                                            last line: installed<TAB><name>
-#   install.ps1 login                                                      → sign in to GitHub for git: Git Credential Manager (Git for Windows) opens the browser,
+#   install.ps1 login [-Out <file>]                                        → sign in to GitHub for git: Git Credential Manager (Git for Windows) opens the browser,
 #                                                                            else the GitHub CLI; the credential stays in git's own helper
 #   install.ps1 update -Index <url|path> -To <folder>                      → the index's "manager" entry: download, SHA-256, replace the files in To
 #                                                                            (the running exe is renamed to MealKitManager.old.exe), last line: updated<TAB><version>
@@ -35,7 +35,8 @@ param(
     [string]$Root = "",
     [string]$From = "",
     [string]$To = "",
-    [int]$WaitPid = 0
+    [int]$WaitPid = 0,
+    [string]$Out = "" # login: a file that gets the one-time code the browser page asks for, as soon as there is one
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue" # Invoke-WebRequest's progress bar makes 5.1 downloads very slow
@@ -188,8 +189,26 @@ if ($Command -eq "login") {
         exit 0
     }
     if (Get-Command gh -ErrorAction SilentlyContinue) {
-        & gh auth login --hostname github.com --git-protocol https --web
-        if ($LASTEXITCODE -ne 0) { Fail "gh could not sign in (exit code $LASTEXITCODE)" }
+        & gh auth status --hostname github.com *> $null
+        if ($LASTEXITCODE -ne 0) {
+            # gh waits for Enter before it opens the browser and prints a one-time code to type there: answer the Enter, pass the code on through -Out
+            $work = Join-Path ([IO.Path]::GetTempPath()) ("mealkit-login-" + [Guid]::NewGuid().ToString("N"))
+            New-Item -ItemType Directory -Force $work | Out-Null
+            "" | Set-Content (Join-Path $work "in.txt")
+            $ghExe = (Get-Command gh).Source
+            $proc = Start-Process -FilePath $ghExe -ArgumentList @("auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web") -NoNewWindow -PassThru `
+                -RedirectStandardInput (Join-Path $work "in.txt") -RedirectStandardOutput (Join-Path $work "out.txt") -RedirectStandardError (Join-Path $work "err.txt")
+            $deadline = (Get-Date).AddMinutes(15)
+            while (-not $proc.HasExited -and (Get-Date) -lt $deadline) {
+                $text = (Get-Content (Join-Path $work "out.txt"), (Join-Path $work "err.txt") -Raw -ErrorAction SilentlyContinue) -join "`n"
+                if ($Out -and $text -match '\b([A-Z0-9]{4}-[A-Z0-9]{4})\b') { Set-Content -Path $Out -Value $Matches[1] }
+                Start-Sleep -Milliseconds 400
+            }
+            if (-not $proc.HasExited) { $proc.Kill(); Fail "Signing in took too long." }
+            $code = $proc.ExitCode
+            Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+            if ($code -ne 0) { Fail "gh could not sign in (exit code $code)" }
+        }
         & gh auth setup-git
         Write-Output "signed-in`tgh"
         exit 0

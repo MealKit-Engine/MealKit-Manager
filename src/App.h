@@ -240,10 +240,14 @@ private:
     // Sign in to GitHub: the sync/get that needed it runs again once the login is done
     bool m_openLogin = false;
     bool m_jobLogin = false;
+    bool m_openLoginWait = false;
+    std::string m_loginCode;
     bool m_jobSetup = false;
     std::string m_loginRetrySync; // project folder to sync again, or blank
     bool m_loginRetryGet = false;
     void loginDialog();
+    void loginWaitDialog(); // while the browser sign-in runs: the one-time code and a button to the page
+    std::string loginCodeFile() const;
     void startLogin();
     void startSetup(const char* what); // "git" or "compiler": install.ps1 setup
 

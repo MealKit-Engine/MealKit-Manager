@@ -42,10 +42,58 @@ void App::startSetup(const char* what) {
 }
 
 void App::startLogin() {
-    if (!m_job.start(tr("Sign in to GitHub"), {managerExe(), "--login"})) return;
+    std::remove(loginCodeFile().c_str()); // no code from an earlier sign-in
+    if (!m_job.start(tr("Sign in to GitHub"), {managerExe(), "--login", "--login-code-file", loginCodeFile()})) return;
     m_jobLogin = true;
+    m_loginCode.clear();
+    m_openLoginWait = true;
     m_jobOutput.clear();
     setStatus(tr("Finish signing in to GitHub in the browser window..."), false);
+}
+
+std::string App::loginCodeFile() const { return pathJoin(userDirectory(), "login_code.txt"); }
+
+// While the sign-in runs: the browser may have opened by itself (Git Credential Manager), or GitHub's device page needs the code shown here
+void App::loginWaitDialog() {
+    if (m_openLoginWait) {
+        ImGui::OpenPopup("##loginwait");
+        m_openLoginWait = false;
+    }
+    if (!beginDialog("##loginwait", ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!m_jobLogin) { // finished (the result is already in the status line)
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    const float width = 460.0f * ImGui::GetStyle().FontScaleDpi;
+    {
+        theme::FontScope font(theme::kBody, true);
+        ImGui::TextUnformatted(tr("Sign in to GitHub"));
+    }
+    std::string code = m_loginCode;
+    if (code.empty()) {
+        const std::vector<std::string> lines = readList(loginCodeFile());
+        if (!lines.empty()) code = m_loginCode = lines[0];
+    }
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    if (code.empty()) {
+        ImGui::TextDisabled("%s", tr("A browser window should open to sign in. Waiting..."));
+    } else {
+        ImGui::TextDisabled("%s", tr("Open the GitHub page and type this code:"));
+        {
+            theme::FontScope font(theme::kSubtitle, true);
+            ImGui::TextUnformatted(code.c_str());
+        }
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if (!code.empty()) {
+        if (actionButton(kIconCopy, tr("Copy"))) SDL_SetClipboardText(code.c_str());
+        ImGui::SameLine();
+        if (actionButton(kIconSync, tr("Open GitHub"), true)) SDL_OpenURL("https://github.com/login/device");
+    }
+    ImGui::TextDisabled("%s", tr("This window closes when you are signed in."));
+    ImGui::EndPopup();
 }
 
 // The repository wants a login: one question, then the same action runs again

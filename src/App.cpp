@@ -14,6 +14,7 @@ void App::buildCommands(const std::string& userDir) {
     using namespace mkkit::keys;
     m_shell.setup(&tr, userDir, iconFont, {
         {.name = trn("New Project"), .chord = kNew, .enabled = idle, .run = [this] { m_openNew = true; }, .section = trn("File")},
+        {.name = trn("Sign in to GitHub"), .enabled = idle, .run = [this] { m_openLogin = true; }, .section = trn("File")},
         {.name = trn("Get Game..."), .enabled = idle, .run = [this] { m_openGet = true; }, .section = trn("File")},
         {.name = trn("Import..."), .chord = kOpen, .enabled = idle, .run = [this] { pickFolder(0); }, .section = trn("File")},
         {.name = trn("Settings"), .chord = kSettings, .run = [this] { m_openSettings = true; }, .section = trn("File")},
@@ -414,6 +415,7 @@ void App::drawWindow() {
     syncDialog();
     getGameDialog();
     loginDialog();
+    loginWaitDialog();
     settingsPopup();
     engineInstallPopup();
     renamePopup();
