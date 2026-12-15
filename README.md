@@ -67,3 +67,5 @@ Every action is in one command table: Ctrl+P opens the command palette, F1 lists
 [mkcontract](https://github.com/MealKit-Engine/MealKit-Contract) (MIT) in `third_party/mkcontract/` reads and writes the shared files in the table above, the same code the MealKit editor uses
 (its `docs/CONTRACT.md` is the spec). Update it with that repo's `tools/vendor.ps1 -To third_party/mkcontract`.
 [MkKit](https://github.com/MealKit-Engine/MkKit) (MIT) in `third_party/mkkit/` is the suite's theme, widgets, strings and language setting. Change them there and copy a tag in with its `tools/vendor.ps1 -To third_party/mkkit`.
+
+The project list has [Get Game...] (a git address and a folder: `--get`) and a Sync button on every project that lives in a git repository (`--sync`). `--get-dialog` opens the Get Game window for screen checks.

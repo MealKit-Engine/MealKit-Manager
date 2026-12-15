@@ -280,7 +280,7 @@ void App::pickFolder(int purpose, const std::string& project) {
         m_picked = "\x01"; // waiting
     }
     g_pickTarget = {&m_pickMutex, &m_picked};
-    const char* start = purpose == 2 || purpose == 3 ? m_newLocation : nullptr;
+    const char* start = purpose == 2 || purpose == 3 ? m_newLocation : purpose == 6 ? m_getLocation : nullptr;
     std::string parent;
     if (purpose == 5) {
         parent = project.substr(0, project.find_last_of("\\/"));
@@ -332,6 +332,8 @@ void App::takePickedFolder() {
         if (sameDirectory(to, m_pickProject)) return;
         m_confirmMoveFor = m_pickProject;
         m_confirmMoveTo = to;
+    } else if (purpose == 6) { // where [Get Game] puts the game
+        std::snprintf(m_getLocation, sizeof(m_getLocation), "%s", picked.c_str());
     } else {
         std::snprintf(m_newLocation, sizeof(m_newLocation), "%s", picked.c_str());
         if (purpose == 3) saveProjectLocation(m_newLocation);

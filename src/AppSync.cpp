@@ -11,6 +11,14 @@ std::string managerExe() {
     return pathJoin(base ? base : "", std::string("MealKitManager") + kExeSuffix);
 }
 
+std::string trimmedCopy(const char* text) {
+    std::string out = text;
+    while (!out.empty() && std::isspace(static_cast<unsigned char>(out.back()))) out.pop_back();
+    size_t start = 0;
+    while (start < out.size() && std::isspace(static_cast<unsigned char>(out[start]))) ++start;
+    return out.substr(start);
+}
+
 std::string folderName(const std::string& directory) {
     std::string name = directory;
     while (!name.empty() && (name.back() == '/' || name.back() == '\\')) name.pop_back();
@@ -19,6 +27,68 @@ std::string folderName(const std::string& directory) {
 }
 
 } // namespace
+
+bool App::isGitProject(const std::string& directory) {
+    auto found = m_gitFolders.find(directory);
+    if (found != m_gitFolders.end()) return found->second;
+    return m_gitFolders[directory] = mkcontract::pathExists(pathJoin(directory, ".git"));
+}
+
+void App::startGetGame() {
+    const std::string address = trimmedCopy(m_getAddress);
+    if (!m_job.start(tr("Get Game"), {managerExe(), "--get", address, "--path", m_getLocation})) return;
+    m_jobGet = true;
+    m_jobOutput.clear();
+    setStatus(trf("Getting %s...", repoFolderName(address).c_str()), false);
+}
+
+// [Get Game]: where a game comes from (its git address) and which folder it goes into; the engine it pins comes with it
+void App::getGameDialog() {
+    if (m_openGet) {
+        ImGui::OpenPopup("##get");
+        m_openGet = false;
+        if (!m_getLocation[0]) std::snprintf(m_getLocation, sizeof(m_getLocation), "%s", defaultProjectLocation().c_str());
+    }
+    if (!beginDialog("##get", ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float width = 520.0f * dpi;
+    {
+        theme::FontScope font(theme::kBody, true);
+        ImGui::TextUnformatted(tr("Get Game"));
+    }
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    ImGui::TextDisabled("%s", tr("Paste the git address of the game. The game comes to this PC with the engine version it needs."));
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    ImGui::InputTextWithHint("##address", tr("git address, like https://github.com/name/Game.git"), m_getAddress, sizeof(m_getAddress));
+    ImGui::SetNextItemWidth(width - ImGui::GetFrameHeight() - style.ItemSpacing.x);
+    ImGui::InputText("##getlocation", m_getLocation, sizeof(m_getLocation));
+    ImGui::SameLine();
+    if (iconButton(kIconFolder, tr("Location"))) pickFolder(6);
+
+    const std::string folder = repoFolderName(trimmedCopy(m_getAddress));
+    const std::string target = folder.empty() || !m_getLocation[0] ? std::string() : pathJoin(m_getLocation, folder);
+    const bool exists = !target.empty() && mkcontract::pathExists(target);
+    ImGui::AlignTextToFramePadding();
+    if (exists) ImGui::TextColored(theme::warning(), "%s", trf("%s already exists. Choose another name or location.", target.c_str()).c_str());
+    else if (!target.empty()) ImGui::TextDisabled("%s", trf("Creates %s", target.c_str()).c_str());
+    else ImGui::NewLine();
+    ImGui::Spacing();
+    bool close = false;
+    ImGui::BeginDisabled(m_job.running() || target.empty() || exists);
+    if (actionButton(kIconDownload, tr("Get Game"), true)) {
+        startGetGame();
+        close = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (actionButton(kIconCancel, tr("Cancel")) || mkkit::cancelPressed()) close = true;
+    if (close) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
 
 void App::startSync(const Project& project) {
     if (!m_job.start(tr("Sync"), {managerExe(), "--sync", project.directory})) return;

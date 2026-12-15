@@ -14,6 +14,7 @@ void App::buildCommands(const std::string& userDir) {
     using namespace mkkit::keys;
     m_shell.setup(&tr, userDir, iconFont, {
         {.name = trn("New Project"), .chord = kNew, .enabled = idle, .run = [this] { m_openNew = true; }, .section = trn("File")},
+        {.name = trn("Get Game..."), .enabled = idle, .run = [this] { m_openGet = true; }, .section = trn("File")},
         {.name = trn("Import..."), .chord = kOpen, .enabled = idle, .run = [this] { pickFolder(0); }, .section = trn("File")},
         {.name = trn("Settings"), .chord = kSettings, .run = [this] { m_openSettings = true; }, .section = trn("File")},
         {.name = trn("Open in Editor"), .chord = ImGuiKey_Enter, .chord2 = ImGuiKey_KeypadEnter, .enabled = onSelected,
@@ -75,7 +76,10 @@ void App::init(const std::string& extraEngine, const std::string& userDir) {
     if (!m_catalog.projects().empty()) m_selected = m_catalog.projects()[0].directory;
 }
 
-void App::reload() { m_catalog.load(m_extraEngine); }
+void App::reload() {
+    m_catalog.load(m_extraEngine);
+    m_gitFolders.clear();
+}
 
 void App::frame() {
     mkkit::followLanguage();
@@ -143,6 +147,15 @@ void App::toolchainBanner() {
 }
 
 void App::finishJob() {
+    if (m_jobGet) { // "got <folder> (engine <version>)" is the command's last line: select the new game
+        m_jobGet = false;
+        const std::string output = m_job.output();
+        const size_t at = output.rfind("got ");
+        if (m_job.exitCode() == 0 && at != std::string::npos) {
+            const size_t end = output.find(" (engine", at);
+            if (end != std::string::npos) m_selected = normalizeDirectory(output.substr(at + 4, end - at - 4));
+        }
+    }
     if (!m_jobSync.empty()) {
         finishSync();
         reload();
@@ -337,6 +350,7 @@ void App::drawWindow() {
     }
     newProjectPopup();
     syncDialog();
+    getGameDialog();
     settingsPopup();
     engineInstallPopup();
     renamePopup();
@@ -653,6 +667,8 @@ void App::projectsTab() {
             ImGui::BeginDisabled(busy);
             if (actionButton(kIconAdd, tr("New Project"), true)) m_openNew = true;
             ImGui::SameLine();
+            if (actionButton(kIconDownload, tr("Get Game..."), false, tr("Receive a game from its git address, with the engine it needs."))) m_openGet = true;
+            ImGui::SameLine();
             if (actionButton(kIconFolder, tr("Import..."))) pickFolder(0);
             ImGui::EndDisabled();
         });
@@ -678,7 +694,8 @@ void App::projectsTab() {
     sortWidth += ImGui::GetFrameHeight() + style.FramePadding.x * 2;
     // The page's actions end the search row (one toolbar line, docs/UX_REVIEW.md 3.1)
     // Both buttons sit beside each other (Import, then New Project) with the item spacing between and after the sort box
-    const float actionsWidth = actionWidth(kIconAdd, tr("New Project")) + actionWidth(kIconFolder, tr("Import...")) + style.ItemSpacing.x * 2;
+    const float actionsWidth = actionWidth(kIconAdd, tr("New Project")) + actionWidth(kIconFolder, tr("Import...")) + actionWidth(kIconDownload, tr("Get Game...")) +
+                               style.ItemSpacing.x * 3;
     const std::string searchHint = iconLabel(kIconSearch, trf("Search (%s)", m_shell.commands.shortcutOf("Search").c_str()).c_str());
     mkkit::searchField("##search", searchHint.c_str(), m_search, sizeof(m_search),
                        {.shown = shown, .total = static_cast<int>(projects.size()), .focus = std::exchange(m_focusSearch, false),
@@ -696,6 +713,8 @@ void App::projectsTab() {
     ImGui::SetItemTooltip("%s", tr("Sort (favorites stay on top)"));
     ImGui::SameLine();
     ImGui::BeginDisabled(busy);
+    if (actionButton(kIconDownload, tr("Get Game..."), false, tr("Receive a game from its git address, with the engine it needs."))) m_openGet = true;
+    ImGui::SameLine();
     if (actionButton(kIconFolder, tr("Import..."), false, tr("Add a folder that has mealkit.project to the list."))) pickFolder(0);
     ImGui::SameLine();
     if (actionButton(kIconAdd, tr("New Project"), true, m_shell.commands.shortcutOf("New Project").c_str())) m_openNew = true;

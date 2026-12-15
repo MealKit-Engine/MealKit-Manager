@@ -70,6 +70,7 @@ public:
     void showToolsPage() { m_page = Page::Tools; }
     void showSettings() { m_openSettings = true; } // --settings: General
     void showNewProject() { m_openNew = true; }     // --new-dialog
+    void showGetGame() { m_openGet = true; }        // --get-dialog
     // --sync-dialog <file,file>: the conflict dialog with these files (screen check; applying it would run a sync of no folder)
     void showSyncConflicts(const std::vector<std::string>& files) {
         m_syncFiles = files;
@@ -229,6 +230,15 @@ private:
     std::vector<std::string> m_syncFiles;  // conflicted files
     std::vector<int> m_syncChoice;         // 0 = mine, 1 = received, per file
     bool m_openSyncDialog = false;
+    // [Get Game]: a git address and a folder; the job runs "MealKitManager --get" (clone, add to the list, install the engine it pins)
+    bool m_openGet = false;
+    bool m_jobGet = false;
+    char m_getAddress[512] = {};
+    char m_getLocation[512] = {};
+    void getGameDialog();
+    void startGetGame();
+    std::map<std::string, bool> m_gitFolders; // project folder -> has .git (read once per reload: the row's Sync button)
+    bool isGitProject(const std::string& directory);
     void startSync(const Project& project);
     void continueSync(bool cancel);
     void finishSync();

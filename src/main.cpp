@@ -170,7 +170,7 @@ int getGame(mkmanager::Catalog& catalog, const std::string& address, const std::
     catalog.load();
     const mkmanager::Engine* engine = catalog.engineFor(project);
     const bool exact = engine && (project.engineVersion.empty() || engine->version == project.engineVersion);
-    if (!exact) {
+    if (!exact && !project.engineVersion.empty()) {
         std::printf("engine %s is needed, installing it\n", project.engineVersion.c_str());
         if (installCommand(project.engineVersion, std::string()) != 0) {
             std::printf("cloned %s, but engine %s couldn't be installed\n", destination.c_str(), project.engineVersion.c_str());
@@ -315,7 +315,7 @@ bool onSomeDisplay(const Placement& p) {
 int main(int argc, char** argv) {
     std::string engine, newName, newPath, newTemplate, newModules, open;
     mkkit::CommonArgs common; // --frames, --capture, --lang (mkkit/AppFrame.h)
-    bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false;
+    bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false, getDialog = false;
     std::string installVersion, installTool, askEngine, getAddress, syncFolder, syncDialog;
     std::map<std::string, bool> syncChoices;
     bool syncAbort = false;
@@ -339,6 +339,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--tools") == 0) toolsTab = true;
         else if (std::strcmp(argv[i], "--settings") == 0) settings = true;
         else if (std::strcmp(argv[i], "--new-dialog") == 0) newDialog = true;
+        else if (std::strcmp(argv[i], "--get-dialog") == 0) getDialog = true;
         else if (std::strcmp(argv[i], "--ask-engine") == 0 && i + 1 < argc) askEngine = argv[++i];
         else if (std::strcmp(argv[i], "--no-launch") == 0) noLaunch = true;
         else if (std::strcmp(argv[i], "--uninstall") == 0) uninstall = true;
@@ -397,6 +398,7 @@ int main(int argc, char** argv) {
         if (toolsTab) app.showToolsPage();
         if (settings) app.showSettings();
         if (newDialog) app.showNewProject();
+        if (getDialog) app.showGetGame();
         if (!askEngine.empty()) app.showEngineInstall(askEngine);
         if (!syncDialog.empty()) {
             std::vector<std::string> files;

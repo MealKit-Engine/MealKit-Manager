@@ -184,6 +184,17 @@ void App::projectList(bool busy) {
             ImGui::EndPopup();
         }
 
+        // Sync for a game that lives in a git repository (a game received with [Get Game], or one a programmer set up)
+        if (p.valid && isGitProject(p.directory)) {
+            right -= button + 4.0f * dpi;
+            ImGui::SetCursorScreenPos(ImVec2(right, rowPos.y + (rowHeight - button) * 0.5f));
+            ImGui::BeginDisabled(busy);
+            if (iconButton(kIconSync, tr("Sync"), false, tr("Commit my changes, receive the others', build and upload."))) {
+                m_selected = p.directory;
+                requestRow(p.directory, RowAction::Sync);
+            }
+            ImGui::EndDisabled();
+        }
         const char* actionGlyph = nullptr;
         std::string actionLabel;
         RowAction action = RowAction::Open;
