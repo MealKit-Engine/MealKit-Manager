@@ -231,6 +231,138 @@ void App::locksDialog() {
     ImGui::EndPopup();
 }
 
+void App::startHistoryJob(HistoryJob what, const std::vector<std::string>& args) {
+    std::vector<std::string> command = {managerExe()};
+    command.insert(command.end(), args.begin(), args.end());
+    if (!m_job.start(tr("History"), command)) return;
+    m_historyJob = what;
+}
+
+void App::selectHistory(int index) {
+    m_historySelected = index;
+    m_historyConfirm = false;
+    m_historyFiles.clear();
+    m_historyFilesLoaded = false;
+    if (index >= 0 && index < static_cast<int>(m_history.size()))
+        startHistoryJob(HistoryJob::Files, {"--history-files", m_historyFolder, m_history[index].hash});
+}
+
+void App::finishHistory() {
+    const HistoryJob what = std::exchange(m_historyJob, HistoryJob::None);
+    const std::string output = m_job.output();
+    if (m_job.exitCode() != 0) {
+        m_historyMessage = output.empty() ? tr("The history command failed.") : output;
+        m_historyMessageGood = false;
+        if (what == HistoryJob::Act) startHistoryJob(HistoryJob::List, {"--history", m_historyFolder});
+        return;
+    }
+    if (what == HistoryJob::List) {
+        m_history = parseHistoryLines(output);
+        m_historyListed = true;
+        m_historySelected = -1;
+        m_historyFiles.clear();
+        m_historyFilesLoaded = false;
+    } else if (what == HistoryJob::Files) {
+        m_historyFiles = parseChangeLines(output);
+        m_historyFilesLoaded = true;
+    } else { // went back: the new entry is on top
+        m_historyMessage = tr("Done. It is a new entry at the top; press Sync to share it.");
+        m_historyMessageGood = true;
+        m_historyConfirm = false;
+        startHistoryJob(HistoryJob::List, {"--history", m_historyFolder});
+    }
+}
+
+// The History window of a game: every saved step (newest first), the files of the one picked, and going back to it (a new entry; nothing is deleted)
+void App::historyDialog() {
+    if (m_openHistory) {
+        ImGui::OpenPopup("##history");
+        m_openHistory = false;
+    }
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    ImGui::SetNextWindowSize(ImVec2(680.0f * dpi, 560.0f * dpi), ImGuiCond_Appearing);
+    if (!beginDialog("##history", ImGuiWindowFlags_NoTitleBar)) return;
+    {
+        theme::FontScope font(theme::kBody, true);
+        ImGui::TextUnformatted(trf("History: %s", folderName(m_historyFolder).c_str()).c_str());
+    }
+    ImGui::TextDisabled("%s", tr("Going back adds a new entry with the old state. Nothing is deleted, and your unsaved changes are kept as an entry first."));
+    if (!m_historyListed && m_historyJob == HistoryJob::None && !m_job.running() && m_historyMessage.empty())
+        startHistoryJob(HistoryJob::List, {"--history", m_historyFolder}); // the first start was refused while another job ran
+    const bool busy = m_job.running();
+    if (!m_historyMessage.empty()) ImGui::TextColored(m_historyMessageGood ? theme::good() : theme::warning(), "%s", m_historyMessage.c_str());
+    ImGui::Spacing();
+
+    if (ImGui::BeginChild("##historylist", ImVec2(0, 220.0f * dpi), ImGuiChildFlags_Borders)) {
+        if (m_history.empty()) ImGui::TextDisabled("%s", busy ? tr("Loading...") : tr("No history yet."));
+        for (int i = 0; i < static_cast<int>(m_history.size()); ++i) {
+            const HistoryEntry& e = m_history[i];
+            ImGui::PushID(i);
+            if (ImGui::Selectable("##row", i == m_historySelected, 0, ImVec2(0, ImGui::GetTextLineHeightWithSpacing()))) selectHistory(i);
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", e.date.c_str());
+            ImGui::SameLine();
+            std::string subject = e.subject;
+            if (subject.size() > 52) { // keep the author in view: cut at a character boundary
+                size_t cut = 52;
+                while (cut > 0 && (static_cast<unsigned char>(subject[cut]) & 0xC0) == 0x80) --cut;
+                subject = subject.substr(0, cut) + "...";
+            }
+            ImGui::TextUnformatted(subject.c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", e.author.c_str());
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::Spacing();
+
+    const bool picked = m_historySelected >= 0 && m_historySelected < static_cast<int>(m_history.size());
+    if (picked) ImGui::TextUnformatted(trf("Changed in this step (%d)", static_cast<int>(m_historyFiles.size())).c_str());
+    else ImGui::TextDisabled("%s", tr("Pick a step to see what it changed."));
+    if (ImGui::BeginChild("##historyfiles", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 2.2f), ImGuiChildFlags_Borders)) {
+        if (picked && !m_historyFilesLoaded) ImGui::TextDisabled("%s", tr("Loading..."));
+        int shown = 0;
+        for (size_t i = 0; i < m_historyFiles.size() && shown < 200; ++i, ++shown) {
+            const HistoryChange& c = m_historyFiles[i];
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("%s", c.status == 'A' ? tr("added") : c.status == 'D' ? tr("deleted") : tr("changed"));
+            ImGui::SameLine(80.0f * dpi);
+            ImGui::TextUnformatted(c.path.c_str());
+            if (c.status != 'D') {
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - 150.0f * dpi);
+                ImGui::BeginDisabled(busy);
+                if (iconButton(kIconRefresh, tr("Restore file"), true)) startHistoryJob(HistoryJob::Act, {"--restore", m_historyFolder, m_history[m_historySelected].hash, c.path});
+                ImGui::EndDisabled();
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::BeginDisabled(busy || !picked);
+    if (!m_historyConfirm) {
+        if (actionButton(kIconRefresh, tr("Go back to this step"))) m_historyConfirm = true;
+    } else {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(theme::warning(), "%s", tr("Make the whole game look like this step? Close the editor first."));
+        ImGui::SameLine();
+        if (actionButton(kIconRefresh, tr("Go back"))) {
+            m_historyMessage.clear();
+            startHistoryJob(HistoryJob::Act, {"--restore", m_historyFolder, m_history[m_historySelected].hash});
+        }
+        ImGui::SameLine();
+        if (actionButton(kIconCancel, tr("Cancel"))) m_historyConfirm = false;
+    }
+    ImGui::EndDisabled();
+    if (!m_historyConfirm) {
+        ImGui::SameLine();
+        if (actionButton(kIconCancel, tr("Close")) || mkkit::cancelPressed()) ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 std::string App::loginCodeFile() const { return pathJoin(userDirectory(), "login_code.txt"); }
 
 // While the sign-in runs: the browser may have opened by itself (Git Credential Manager), or GitHub's device page needs the code shown here

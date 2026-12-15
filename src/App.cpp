@@ -185,6 +185,10 @@ void App::finishJob() {
         finishLocks();
         return;
     }
+    if (m_historyJob != HistoryJob::None) {
+        finishHistory();
+        return;
+    }
     if (m_jobSetup) { // git or the compiler was installed: look again (a new git isn't on this process's PATH yet)
         m_jobSetup = false;
         m_toolchainRequested = false;
@@ -389,7 +393,7 @@ void App::setStatus(const std::string& text, bool error) {
 // The status strip shows only while a job the user started runs (the start-up toolchain check and release list stay silent),
 // for a few seconds after a success, and until closed after a failure
 bool App::statusVisible() const {
-    if (m_job.running()) return !m_jobChecksToolchain && !m_jobListsReleases && !m_jobAvatar && m_locksJob == LocksJob::None;
+    if (m_job.running()) return !m_jobChecksToolchain && !m_jobListsReleases && !m_jobAvatar && m_locksJob == LocksJob::None && m_historyJob == HistoryJob::None;
     if (m_status.empty()) return false;
     return m_statusError || ImGui::GetTime() - m_statusTime < 4.0;
 }
@@ -439,6 +443,7 @@ void App::drawWindow() {
     getGameDialog();
     loginDialog();
     locksDialog();
+    historyDialog();
     accountDialog();
     loginWaitDialog();
     settingsPopup();
@@ -758,6 +763,7 @@ void App::projectMenu(const Project& p, bool busy) {
     ImGui::BeginDisabled(busy || !p.valid);
     if (ImGui::MenuItem(tr("Open in Editor"), m_shell.commands.shortcutOf("Open in Editor").c_str())) requestRow(p.directory, RowAction::Open);
     if (ImGui::MenuItem(tr("Sync"))) requestRow(p.directory, RowAction::Sync);
+    if (isGitProject(p.directory) && ImGui::MenuItem(tr("History..."))) requestRow(p.directory, RowAction::History);
     if (repoUsesLfs(p.directory) && ImGui::MenuItem(tr("Locks..."))) requestRow(p.directory, RowAction::Locks);
     ImGui::EndDisabled();
     openWithMenu(p, busy);
@@ -900,6 +906,18 @@ void App::projectsTab() {
             if (!sameDirectory(p.directory, folder) || !p.valid) continue;
             if (action == RowAction::Open) openProject(p);
             else if (action == RowAction::Sync) startSync(p);
+            else if (action == RowAction::History) {
+                m_historyFolder = p.directory;
+                m_history.clear();
+                m_historyFiles.clear();
+                m_historySelected = -1;
+                m_historyFilesLoaded = false;
+                m_historyListed = false;
+                m_historyConfirm = false;
+                m_historyMessage.clear();
+                m_openHistory = true;
+                startHistoryJob(HistoryJob::List, {"--history", p.directory});
+            }
             else if (action == RowAction::Locks) {
                 m_locksFolder = p.directory;
                 m_locks.clear();

@@ -11,6 +11,7 @@
 //   MealKitManager --uninstall [--yes]                                 remove the installed Manager, its shortcuts and its Installed apps entry
 //   MealKitManager --version
 #include "App.h"
+#include "History.h"
 #include "Lfs.h"
 #include "Theme.h"
 #include "Strings.h"
@@ -240,6 +241,26 @@ int syncCommand(const std::string& folder, const std::map<std::string, bool>& ch
 //   --locks <folder>              LOCK<TAB>mine|other<TAB>path<TAB>owner per lock
 //   --lock <folder> <path>        takes the lock; --unlock <folder> <path> [--force] gives it back
 //   --lockable <folder>           PATH <file> per file marked lockable in .gitattributes
+// --history <folder> [<path>] [--limit N] / --history-files <folder> <hash> / --restore <folder> <hash> [<path>]
+int historyCommand(const std::string& what, const std::string& folder, const std::string& arg1, const std::string& arg2, int limit) {
+    mkmanager::History history(folder, mkmanager::runProcess);
+    std::string error;
+    bool ok = false;
+    if (what == "list") {
+        std::vector<mkmanager::HistoryEntry> entries;
+        ok = history.list(limit, arg1, entries, error);
+        if (ok) std::printf("%s", mkmanager::formatHistory(entries).c_str());
+    } else if (what == "files") {
+        std::vector<mkmanager::HistoryChange> files;
+        ok = history.changes(arg1, files, error);
+        if (ok) std::printf("%s", mkmanager::formatChanges(files).c_str());
+    } else {
+        ok = history.restore(arg1, arg2, error);
+    }
+    if (!ok) std::printf("%s\n", error.c_str());
+    return ok ? 0 : 1;
+}
+
 int lockCommand(const std::string& what, const std::string& folder, const std::string& path, bool force) {
     SDL_setenv_unsafe("GIT_TERMINAL_PROMPT", "0", 1);
     mkmanager::LfsLocks locks(folder, mkmanager::runProcess);
@@ -393,6 +414,8 @@ int main(int argc, char** argv) {
     bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false, getDialog = false, loginOnly = false, logoutOnly = false, loginDialog = false, accountDialog = false;
     std::string lockWhat, lockFolder, lockPath, locksDialogFolder;
     bool lockForce = false;
+    std::string historyWhat, historyFolder, historyArg1, historyArg2, historyDialogFolder;
+    int historyLimit = 200;
     std::string loginCodeFile, installVersion, installTool, askEngine, getAddress, syncFolder, syncDialog;
     std::map<std::string, bool> syncChoices;
     bool syncAbort = false;
@@ -423,6 +446,15 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--lock") == 0 && i + 2 < argc) lockWhat = "lock", lockFolder = argv[i + 1], lockPath = argv[i + 2], i += 2;
         else if (std::strcmp(argv[i], "--unlock") == 0 && i + 2 < argc) lockWhat = "unlock", lockFolder = argv[i + 1], lockPath = argv[i + 2], i += 2;
         else if (std::strcmp(argv[i], "--force") == 0) lockForce = true;
+        else if (std::strcmp(argv[i], "--history") == 0 && i + 1 < argc) {
+            historyWhat = "list", historyFolder = argv[++i];
+            if (i + 1 < argc && argv[i + 1][0] != '-') historyArg1 = argv[++i];
+        } else if (std::strcmp(argv[i], "--limit") == 0 && i + 1 < argc) historyLimit = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--history-files") == 0 && i + 2 < argc) historyWhat = "files", historyFolder = argv[i + 1], historyArg1 = argv[i + 2], i += 2;
+        else if (std::strcmp(argv[i], "--restore") == 0 && i + 2 < argc) {
+            historyWhat = "restore", historyFolder = argv[i + 1], historyArg1 = argv[i + 2], i += 2;
+            if (i + 1 < argc && argv[i + 1][0] != '-') historyArg2 = argv[++i];
+        } else if (std::strcmp(argv[i], "--history-dialog") == 0 && i + 1 < argc) historyDialogFolder = argv[++i];
         else if (std::strcmp(argv[i], "--login") == 0) loginOnly = true;
         else if (std::strcmp(argv[i], "--logout") == 0) logoutOnly = true;
         else if (std::strcmp(argv[i], "--account-dialog") == 0) accountDialog = true;
@@ -441,6 +473,7 @@ int main(int argc, char** argv) {
     }
     if (uninstall) return uninstallManager(assumeYes);
     if (!syncFolder.empty()) return syncCommand(syncFolder, syncChoices, syncAbort);
+    if (!historyWhat.empty()) return historyCommand(historyWhat, historyFolder, historyArg1, historyArg2, historyLimit);
     if (!lockWhat.empty()) return lockCommand(lockWhat, lockFolder, lockPath, lockForce);
     if (loginOnly) return loginCommand(loginCodeFile);
     if (logoutOnly) return logoutCommand();
@@ -493,6 +526,7 @@ int main(int argc, char** argv) {
         if (loginDialog) app.showLogin();
         if (accountDialog) app.showAccount();
         if (!locksDialogFolder.empty()) app.showLocks(locksDialogFolder);
+        if (!historyDialogFolder.empty()) app.showHistory(historyDialogFolder);
         if (!askEngine.empty()) app.showEngineInstall(askEngine);
         if (!syncDialog.empty()) {
             std::vector<std::string> files;

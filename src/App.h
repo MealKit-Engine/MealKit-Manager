@@ -3,6 +3,7 @@
 // MealKit Manager screen: a launcher (docs/UX_REVIEW.md). A header with the Projects | Tools switch and the settings button (General, Engines),
 // the page below it, and a status strip only while a job runs or after one failed. Window/fonts/loop are in main.cpp.
 #include "Catalog.h"
+#include "History.h"
 #include "Lfs.h"
 #include "Job.h"
 #include "Sync.h"
@@ -74,6 +75,7 @@ public:
     void showGetGame() { m_openGet = true; }        // --get-dialog
     void showLogin() { m_openLogin = true; }        // --login-dialog
     void showAccount() { m_openAccount = true; }    // --account-dialog
+    void showHistory(const std::string& folder) { requestRow(folder, RowAction::History); } // --history-dialog <folder>
     void showLocks(const std::string& folder) { requestRow(folder, RowAction::Locks); } // --locks-dialog <folder>
     // --sync-dialog <file,file>: the conflict dialog with these files (screen check; applying it would run a sync of no folder)
     void showSyncConflicts(const std::vector<std::string>& files) {
@@ -221,7 +223,7 @@ private:
     std::string m_pendingFavorite;
     bool m_pendingFavoriteOn = false;
     // Row actions (the row's buttons, Enter, double-click and the menu), run after the list is drawn
-    enum class RowAction { Open, Upgrade, InstallEngine, Locate, Sync, Locks };
+    enum class RowAction { Open, Upgrade, InstallEngine, Locate, Sync, Locks, History };
     std::string m_pendingAction;
     RowAction m_pendingKind = RowAction::Open;
     void requestRow(const std::string& folder, RowAction kind) {
@@ -254,6 +256,23 @@ private:
     void locksDialog();
     void startLocksJob(LocksJob what, const std::vector<std::string>& args);
     void finishLocks();
+    // Change history and going back: every step is a "MealKitManager --history/--history-files/--restore" job
+    enum class HistoryJob { None, List, Files, Act };
+    HistoryJob m_historyJob = HistoryJob::None;
+    bool m_openHistory = false;
+    bool m_historyListed = false; // as m_locksListed: a refused start is retried by the window
+    std::string m_historyFolder;
+    std::vector<HistoryEntry> m_history;
+    int m_historySelected = -1;
+    std::vector<HistoryChange> m_historyFiles;
+    bool m_historyFilesLoaded = false;
+    bool m_historyConfirm = false; // asked "go back to this?"
+    std::string m_historyMessage;
+    bool m_historyMessageGood = false;
+    void historyDialog();
+    void startHistoryJob(HistoryJob what, const std::vector<std::string>& args);
+    void finishHistory();
+    void selectHistory(int index);
     // Sign in to GitHub: the sync/get that needed it runs again once the login is done
     bool m_openLogin = false;
     bool m_jobLogin = false;

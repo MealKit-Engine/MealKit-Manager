@@ -2,6 +2,7 @@
 //   mkmanager_tests   PASS or FAILED at the end
 #include "Catalog.h"
 #include "Strings.h"
+#include "History.h"
 #include "Lfs.h"
 #include "Sync.h"
 
@@ -347,6 +348,56 @@ std::string readText(const fs::path& path) {
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
 
+void testHistory(const fs::path& root) {
+    if (!gitAvailable(runGit)) return;
+    const fs::path repo = root / "history";
+    fs::create_directories(repo);
+    gitOut(repo, {"init", "--initial-branch=main"});
+    gitOut(repo, {"config", "user.name", "Tester"});
+    gitOut(repo, {"config", "user.email", "t@example.com"});
+    write(repo / "a.txt", "one\n");
+    write(repo / "dir/b.txt", "bee\n");
+    gitOut(repo, {"add", "-A"});
+    gitOut(repo, {"commit", "-m", "first\tstep"});
+    write(repo / "a.txt", "two\n");
+    write(repo / "c.txt", "new file\n");
+    fs::remove(repo / "dir/b.txt");
+    gitOut(repo, {"add", "-A"});
+    gitOut(repo, {"commit", "-m", "second"});
+    History history(str(repo), runGit);
+    std::vector<HistoryEntry> entries;
+    std::string error;
+    CHECK(history.list(10, "", entries, error));
+    CHECK(entries.size() == 2 && entries[0].subject == "second" && entries[1].subject == "first\tstep");
+    CHECK(entries[1].author == "Tester" && entries[1].date.size() == 16);
+    CHECK(parseHistoryLines(formatHistory(entries)).size() == 2 && parseHistoryLines(formatHistory(entries))[1].subject == "first\tstep");
+    CHECK(history.list(10, "c.txt", entries, error) && entries.size() == 1);
+    history.list(10, "", entries, error);
+    std::vector<HistoryChange> files;
+    CHECK(history.changes(entries[0].hash, files, error));
+    CHECK(files.size() == 3);
+    const std::vector<HistoryChange> again = parseChangeLines(formatChanges(files));
+    CHECK(again.size() == 3 && again[0].path == files[0].path);
+    CHECK(!history.changes("zzzz;rm", files, error)); // not a hash: never reaches git
+    // An unsaved change is kept, then the whole project goes back to the first step
+    write(repo / "a.txt", "unsaved\n");
+    CHECK(history.restore(entries[1].hash, "", error));
+    CHECK(readText(repo / "a.txt") == "one\n");
+    CHECK(readText(repo / "dir/b.txt") == "bee\n");
+    CHECK(!fs::exists(repo / "c.txt")); // made after that step
+    CHECK(gitOut(repo, {"status", "--porcelain"}).empty());
+    history.list(10, "", entries, error);
+    CHECK(entries.size() == 4 && entries[1].subject == "Before going back to " + entries[3].hash);
+    // Going back again to the "unsaved" entry brings the unsaved text back: nothing was lost
+    CHECK(history.restore(entries[1].hash, "", error));
+    CHECK(readText(repo / "a.txt") == "unsaved\n");
+    // One file only
+    history.list(10, "", entries, error);
+    CHECK(history.restore(entries[entries.size() - 1].hash, "a.txt", error));
+    CHECK(readText(repo / "a.txt") == "one\n" && fs::exists(repo / "c.txt") == true);
+    CHECK(!history.restore(entries[entries.size() - 1].hash, "a.txt", error) && !error.empty()); // already like that
+}
+
 void testSync(const fs::path& root) {
     if (!gitAvailable(runGit)) {
         std::printf("  (git isn't installed: Sync tests skipped)\n");
@@ -497,6 +548,7 @@ int main() {
     testTemplates(root);
     testRepoFolderName();
     testSync(root / "sync");
+    testHistory(root / "history");
     testLfs();
     fs::remove_all(root, ec);
     std::printf(g_failures ? "FAILED (%d)\n" : "PASS\n", g_failures);
