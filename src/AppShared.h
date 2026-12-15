@@ -72,16 +72,39 @@ inline std::string installerScript() {
     return pathJoin(base ? base : "", "install.ps1");
 }
 
+// manager_settings.txt: one "key value" per line; a key keeps its line when another is changed
+inline std::string readSetting(const std::string& key) {
+    for (const std::string& line : readList(pathJoin(userDirectory(), "manager_settings.txt")))
+        if (line.rfind(key + " ", 0) == 0) return line.substr(key.size() + 1);
+    return {};
+}
+
+inline void writeSetting(const std::string& key, const std::string& value) {
+    const std::string file = pathJoin(userDirectory(), "manager_settings.txt");
+    std::vector<std::string> lines;
+    for (const std::string& line : readList(file))
+        if (line.rfind(key + " ", 0) != 0) lines.push_back(line);
+    if (!value.empty()) lines.push_back(key + " " + value);
+    writeList(file, lines);
+}
+
 inline std::string defaultProjectLocation() {
-    const std::vector<std::string> saved = readList(pathJoin(userDirectory(), "manager_settings.txt"));
-    for (const std::string& line : saved)
-        if (line.rfind("newProjectPath ", 0) == 0) return line.substr(15);
+    const std::string saved = readSetting("newProjectPath");
+    if (!saved.empty()) return saved;
     if (const char* docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS)) return pathJoin(docs, "MealKit");
     return {};
 }
 
-inline void saveProjectLocation(const std::string& location) {
-    writeList(pathJoin(userDirectory(), "manager_settings.txt"), {"newProjectPath " + location});
+inline void saveProjectLocation(const std::string& location) { writeSetting("newProjectPath", location); }
+
+// The team's shared build cache (ccache remote storage, e.g. "http://builds.example:8080|layout=bazel" or "file:/mnt/team/ccache"): every build
+// this Manager starts (Sync's game build) inherits it, so the compiler fetches what a team mate already built. Linux/macOS builds use ccache
+// (the engine's cmake/MealKit.cmake); MSVC on Windows doesn't. A value already in the environment wins.
+inline std::string buildCache() { return readSetting("buildCache"); }
+inline void saveBuildCache(const std::string& value) { writeSetting("buildCache", value); }
+inline void applyBuildCache() {
+    const std::string value = buildCache();
+    if (!value.empty()) SDL_setenv_unsafe("CCACHE_REMOTE_STORAGE", value.c_str(), 0);
 }
 
 inline void SDLCALL onFolderPicked(void* userdata, const char* const* filelist, int) {

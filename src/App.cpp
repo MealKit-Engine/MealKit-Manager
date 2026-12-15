@@ -75,6 +75,7 @@ void App::init(const std::string& extraEngine, const std::string& userDir) {
     setLanguage(m_catalog.language());
     const std::string location = defaultProjectLocation();
     std::snprintf(m_newLocation, sizeof(m_newLocation), "%s", location.c_str());
+    std::snprintf(m_buildCache, sizeof(m_buildCache), "%s", buildCache().c_str());
     if (!m_catalog.projects().empty()) m_selected = m_catalog.projects()[0].directory;
 }
 
@@ -187,6 +188,10 @@ void App::finishJob() {
     }
     if (m_historyJob != HistoryJob::None) {
         finishHistory();
+        return;
+    }
+    if (m_jobShare) {
+        finishShare();
         return;
     }
     if (m_jobSetup) { // git or the compiler was installed: look again (a new git isn't on this process's PATH yet)
@@ -444,6 +449,7 @@ void App::drawWindow() {
     loginDialog();
     locksDialog();
     historyDialog();
+    shareDialog();
     accountDialog();
     loginWaitDialog();
     settingsPopup();
@@ -764,6 +770,8 @@ void App::projectMenu(const Project& p, bool busy) {
     if (ImGui::MenuItem(tr("Open in Editor"), m_shell.commands.shortcutOf("Open in Editor").c_str())) requestRow(p.directory, RowAction::Open);
     if (ImGui::MenuItem(tr("Sync"))) requestRow(p.directory, RowAction::Sync);
     if (isGitProject(p.directory) && ImGui::MenuItem(tr("History..."))) requestRow(p.directory, RowAction::History);
+    if (isGitProject(p.directory) && ImGui::MenuItem(tr("Share for review..."))) requestRow(p.directory, RowAction::Share);
+    if (isGitProject(p.directory) && ImGui::MenuItem(tr("Back to main"))) requestRow(p.directory, RowAction::BackToMain);
     if (repoUsesLfs(p.directory) && ImGui::MenuItem(tr("Locks..."))) requestRow(p.directory, RowAction::Locks);
     ImGui::EndDisabled();
     openWithMenu(p, busy);
@@ -906,6 +914,18 @@ void App::projectsTab() {
             if (!sameDirectory(p.directory, folder) || !p.valid) continue;
             if (action == RowAction::Open) openProject(p);
             else if (action == RowAction::Sync) startSync(p);
+            else if (action == RowAction::Share) {
+                m_shareFolder = p.directory;
+                m_shareBack = false;
+                m_shareStage = ShareStage::Ask;
+                m_shareTitle[0] = 0;
+                m_shareResult = {};
+                m_openShare = true;
+            }
+            else if (action == RowAction::BackToMain) {
+                m_shareFolder = p.directory;
+                startShare(true);
+            }
             else if (action == RowAction::History) {
                 m_historyFolder = p.directory;
                 m_history.clear();

@@ -11,7 +11,9 @@
 //   MealKitManager --uninstall [--yes]                                 remove the installed Manager, its shortcuts and its Installed apps entry
 //   MealKitManager --version
 #include "App.h"
+#include "AppShared.h"
 #include "History.h"
+#include "Share.h"
 #include "Lfs.h"
 #include "Theme.h"
 #include "Strings.h"
@@ -241,6 +243,15 @@ int syncCommand(const std::string& folder, const std::map<std::string, bool>& ch
 //   --locks <folder>              LOCK<TAB>mine|other<TAB>path<TAB>owner per lock
 //   --lock <folder> <path>        takes the lock; --unlock <folder> <path> [--force] gives it back
 //   --lockable <folder>           PATH <file> per file marked lockable in .gitattributes
+// --share <folder> [--title <text>] / --back-to-main <folder>: my work on a branch with a pull request, and back to the main branch
+int shareCommand(bool back, const std::string& folder, const std::string& title) {
+    SDL_setenv_unsafe("GIT_TERMINAL_PROMPT", "0", 1);
+    mkmanager::Share share(folder, mkmanager::runProcess);
+    const mkmanager::ShareResult result = back ? share.backToMain() : share.share(title);
+    std::printf("%s", mkmanager::formatShare(result).c_str());
+    return result.ok ? 0 : result.loginNeeded ? 6 : 1;
+}
+
 // --history <folder> [<path>] [--limit N] / --history-files <folder> <hash> / --restore <folder> <hash> [<path>]
 int historyCommand(const std::string& what, const std::string& folder, const std::string& arg1, const std::string& arg2, int limit) {
     mkmanager::History history(folder, mkmanager::runProcess);
@@ -416,6 +427,8 @@ int main(int argc, char** argv) {
     bool lockForce = false;
     std::string historyWhat, historyFolder, historyArg1, historyArg2, historyDialogFolder;
     int historyLimit = 200;
+    std::string shareFolder, shareTitle, shareDialogFolder;
+    bool shareBack = false;
     std::string loginCodeFile, installVersion, installTool, askEngine, getAddress, syncFolder, syncDialog;
     std::map<std::string, bool> syncChoices;
     bool syncAbort = false;
@@ -454,7 +467,11 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--restore") == 0 && i + 2 < argc) {
             historyWhat = "restore", historyFolder = argv[i + 1], historyArg1 = argv[i + 2], i += 2;
             if (i + 1 < argc && argv[i + 1][0] != '-') historyArg2 = argv[++i];
-        } else if (std::strcmp(argv[i], "--history-dialog") == 0 && i + 1 < argc) historyDialogFolder = argv[++i];
+        } else if (std::strcmp(argv[i], "--share") == 0 && i + 1 < argc) shareFolder = argv[++i];
+        else if (std::strcmp(argv[i], "--title") == 0 && i + 1 < argc) shareTitle = argv[++i];
+        else if (std::strcmp(argv[i], "--back-to-main") == 0 && i + 1 < argc) shareFolder = argv[++i], shareBack = true;
+        else if (std::strcmp(argv[i], "--share-dialog") == 0 && i + 1 < argc) shareDialogFolder = argv[++i];
+        else if (std::strcmp(argv[i], "--history-dialog") == 0 && i + 1 < argc) historyDialogFolder = argv[++i];
         else if (std::strcmp(argv[i], "--login") == 0) loginOnly = true;
         else if (std::strcmp(argv[i], "--logout") == 0) logoutOnly = true;
         else if (std::strcmp(argv[i], "--account-dialog") == 0) accountDialog = true;
@@ -473,6 +490,8 @@ int main(int argc, char** argv) {
     }
     if (uninstall) return uninstallManager(assumeYes);
     if (!syncFolder.empty()) return syncCommand(syncFolder, syncChoices, syncAbort);
+    mkmanager::applyBuildCache(); // the sync's game build and every other job below inherit the team cache
+    if (!shareFolder.empty()) return shareCommand(shareBack, shareFolder, shareTitle);
     if (!historyWhat.empty()) return historyCommand(historyWhat, historyFolder, historyArg1, historyArg2, historyLimit);
     if (!lockWhat.empty()) return lockCommand(lockWhat, lockFolder, lockPath, lockForce);
     if (loginOnly) return loginCommand(loginCodeFile);
@@ -527,6 +546,7 @@ int main(int argc, char** argv) {
         if (accountDialog) app.showAccount();
         if (!locksDialogFolder.empty()) app.showLocks(locksDialogFolder);
         if (!historyDialogFolder.empty()) app.showHistory(historyDialogFolder);
+        if (!shareDialogFolder.empty()) app.showShare(shareDialogFolder);
         if (!askEngine.empty()) app.showEngineInstall(askEngine);
         if (!syncDialog.empty()) {
             std::vector<std::string> files;

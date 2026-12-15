@@ -4,6 +4,7 @@
 // the page below it, and a status strip only while a job runs or after one failed. Window/fonts/loop are in main.cpp.
 #include "Catalog.h"
 #include "History.h"
+#include "Share.h"
 #include "Lfs.h"
 #include "Job.h"
 #include "Sync.h"
@@ -75,6 +76,7 @@ public:
     void showGetGame() { m_openGet = true; }        // --get-dialog
     void showLogin() { m_openLogin = true; }        // --login-dialog
     void showAccount() { m_openAccount = true; }    // --account-dialog
+    void showShare(const std::string& folder) { requestRow(folder, RowAction::Share); } // --share-dialog <folder>
     void showHistory(const std::string& folder) { requestRow(folder, RowAction::History); } // --history-dialog <folder>
     void showLocks(const std::string& folder) { requestRow(folder, RowAction::Locks); } // --locks-dialog <folder>
     // --sync-dialog <file,file>: the conflict dialog with these files (screen check; applying it would run a sync of no folder)
@@ -223,7 +225,7 @@ private:
     std::string m_pendingFavorite;
     bool m_pendingFavoriteOn = false;
     // Row actions (the row's buttons, Enter, double-click and the menu), run after the list is drawn
-    enum class RowAction { Open, Upgrade, InstallEngine, Locate, Sync, Locks, History };
+    enum class RowAction { Open, Upgrade, InstallEngine, Locate, Sync, Locks, History, Share, BackToMain };
     std::string m_pendingAction;
     RowAction m_pendingKind = RowAction::Open;
     void requestRow(const std::string& folder, RowAction kind) {
@@ -256,6 +258,18 @@ private:
     void locksDialog();
     void startLocksJob(LocksJob what, const std::vector<std::string>& args);
     void finishLocks();
+    // Review: my work on a branch with a pull request ("MealKitManager --share" / "--back-to-main" jobs)
+    enum class ShareStage { Ask, Running, Result };
+    bool m_openShare = false;
+    bool m_jobShare = false;
+    bool m_shareBack = false;
+    ShareStage m_shareStage = ShareStage::Ask;
+    std::string m_shareFolder;
+    char m_shareTitle[128] = {};
+    ShareResult m_shareResult;
+    void shareDialog();
+    void startShare(bool back);
+    void finishShare();
     // Change history and going back: every step is a "MealKitManager --history/--history-files/--restore" job
     enum class HistoryJob { None, List, Files, Act };
     HistoryJob m_historyJob = HistoryJob::None;
@@ -320,6 +334,7 @@ private:
     SDL_Texture* templateTexture(const std::string& file); // a template card's picture (cached in m_icons by file)
     void templateCards(const EngineTemplates& templates);
     char m_newLocation[512] = {};
+    char m_buildCache[512] = {};
     int m_newEngine = 0;
     // Source modules to add to the new project (new_project.ps1 -Modules): the registry list of the chosen engine (module.ps1 search -Tsv), read in the background
 

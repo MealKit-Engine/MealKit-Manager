@@ -3,6 +3,7 @@
 #include "Catalog.h"
 #include "Strings.h"
 #include "History.h"
+#include "Share.h"
 #include "Lfs.h"
 #include "Sync.h"
 
@@ -348,6 +349,59 @@ std::string readText(const fs::path& path) {
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
 
+void testShare(const fs::path& root) {
+    CHECK(githubRepoUrl("https://github.com/KingProtea99/FuseTag.git") == "https://github.com/KingProtea99/FuseTag");
+    CHECK(githubRepoUrl("git@github.com:a/b.git\n") == "https://github.com/a/b");
+    CHECK(githubRepoUrl("/tmp/some/origin.git").empty() && githubRepoUrl("https://gitlab.com/a/b").empty());
+    CHECK(branchSlug("Fix the Swamp map!") == "fix-the-swamp-map" && branchSlug("  ").empty());
+    ShareResult sample;
+    sample.ok = true, sample.branch = "kim/x", sample.url = "https://github.com/a/b/pull/3", sample.opened = true;
+    const ShareResult back = parseShare(formatShare(sample));
+    CHECK(back.ok && back.branch == "kim/x" && back.opened && back.url == sample.url);
+    sample.ok = false, sample.url.clear(), sample.detail = "denied";
+    CHECK(!parseShare(formatShare(sample)).ok && parseShare(formatShare(sample)).detail == "denied");
+    if (!gitAvailable(runGit)) return;
+    const fs::path origin = root / "origin.git", a = root / "A";
+    std::string out;
+    runGit({"git", "init", "--bare", "--initial-branch=main", str(origin)}, out);
+    runGit({"git", "clone", str(origin), str(a)}, out);
+    gitOut(a, {"config", "user.name", "Kim Lee"});
+    gitOut(a, {"config", "user.email", "k@example.com"});
+    gitOut(a, {"checkout", "-b", "main"});
+    write(a / "x.txt", "one\n");
+    gitOut(a, {"add", "-A"});
+    gitOut(a, {"commit", "-m", "seed"});
+    gitOut(a, {"push", "-u", "origin", "main"});
+    const Runner noGh = [](const std::vector<std::string>& args, std::string& output) {
+        if (args[0] == "gh") { // no GitHub here: the link fallback is what runs
+            output = "gh: not available in tests";
+            return 127;
+        }
+        return runGit(args, output);
+    };
+    Share share(str(a), noGh);
+    write(a / "x.txt", "two\n");
+    const ShareResult r = share.share("Swamp fix");
+    CHECK(r.ok && r.branch.rfind("kim-lee/swamp-fix-", 0) == 0);
+    CHECK(!r.opened && r.url.empty()); // a local remote isn't GitHub
+    CHECK(gitOut(a, {"rev-parse", "--abbrev-ref", "HEAD"}).find(r.branch) != std::string::npos);
+    CHECK(gitOut(origin, {"rev-parse", "--verify", "refs/heads/" + r.branch}).size() > 10);   // the branch is on the host
+    CHECK(gitOut(origin, {"show", "main:x.txt"}) == "one"); // main there is untouched
+    CHECK(gitOut(a, {"status", "--porcelain"}).empty());
+    // A second share from the branch pushes to the same branch
+    write(a / "x.txt", "three\n");
+    const ShareResult again = share.share("");
+    CHECK(again.ok && again.branch == r.branch);
+    CHECK(gitOut(origin, {"show", r.branch + ":x.txt"}) == "three");
+    // Back to main: unsaved work is committed on the branch first
+    write(a / "x.txt", "four\n");
+    const ShareResult home = share.backToMain();
+    CHECK(home.ok && home.branch == "main");
+    CHECK(readText(a / "x.txt") == "one\n");
+    CHECK(gitOut(a, {"show", r.branch + ":x.txt"}) == "four");
+    CHECK(share.backToMain().ok); // already there
+}
+
 void testHistory(const fs::path& root) {
     if (!gitAvailable(runGit)) return;
     const fs::path repo = root / "history";
@@ -549,6 +603,7 @@ int main() {
     testRepoFolderName();
     testSync(root / "sync");
     testHistory(root / "history");
+    testShare(root / "share");
     testLfs();
     fs::remove_all(root, ec);
     std::printf(g_failures ? "FAILED (%d)\n" : "PASS\n", g_failures);

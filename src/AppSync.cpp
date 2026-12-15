@@ -231,6 +231,73 @@ void App::locksDialog() {
     ImGui::EndPopup();
 }
 
+void App::startShare(bool back) {
+    std::vector<std::string> command = {managerExe(), back ? "--back-to-main" : "--share", m_shareFolder};
+    if (!back && m_shareTitle[0]) command.insert(command.end(), {"--title", m_shareTitle});
+    if (!m_job.start(back ? tr("Back to main") : tr("Share for review"), command)) return;
+    m_jobShare = true;
+    m_shareBack = back;
+    m_shareStage = ShareStage::Running;
+    m_shareResult = {};
+    m_openShare = true;
+}
+
+void App::finishShare() {
+    m_jobShare = false;
+    m_shareResult = parseShare(m_job.output());
+    if (m_job.exitCode() == 6) { // asked for a sign-in: the push needs it
+        m_shareResult.loginNeeded = true;
+        m_openLogin = true;
+    }
+    m_shareStage = ShareStage::Result;
+}
+
+// [Share for review...]: a title, then the branch and the pull request link
+void App::shareDialog() {
+    if (m_openShare) {
+        ImGui::OpenPopup("##share");
+        m_openShare = false;
+    }
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    ImGui::SetNextWindowSize(ImVec2(560.0f * dpi, 0), ImGuiCond_Appearing);
+    if (!beginDialog("##share", ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
+    {
+        theme::FontScope font(theme::kBody, true);
+        ImGui::TextUnformatted(trf(m_shareBack ? "Back to main: %s" : "Share for review: %s", folderName(m_shareFolder).c_str()).c_str());
+    }
+    if (m_shareStage == ShareStage::Ask) {
+        ImGui::TextWrapped("%s", tr("Your work goes to its own branch with a pull request, so the others can look at it before it reaches everyone. Describe it in a few words."));
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##sharetitle", tr("What is this change?"), m_shareTitle, sizeof(m_shareTitle));
+        ImGui::BeginDisabled(m_job.running());
+        if (actionButton(kIconUp, tr("Share"))) startShare(false);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (actionButton(kIconCancel, tr("Cancel")) || mkkit::cancelPressed()) ImGui::CloseCurrentPopup();
+    } else if (m_shareStage == ShareStage::Running) {
+        ImGui::TextDisabled("%s", m_shareBack ? tr("Going back...") : tr("Sharing..."));
+    } else if (m_shareResult.ok && m_shareBack) {
+        ImGui::TextWrapped("%s", trf("Back on %s. Press Sync to bring in what was merged.", m_shareResult.branch.c_str()).c_str());
+        if (actionButton(kIconCancel, tr("Close")) || mkkit::cancelPressed()) ImGui::CloseCurrentPopup();
+    } else if (m_shareResult.ok) {
+        ImGui::TextWrapped("%s", trf("Shared on the branch %s.", m_shareResult.branch.c_str()).c_str());
+        if (!m_shareResult.url.empty()) {
+            ImGui::TextWrapped("%s", m_shareResult.opened ? tr("The pull request:") : tr("Open this page to create the pull request:"));
+            ImGui::TextColored(theme::accent(), "%s", m_shareResult.url.c_str());
+            if (actionButton(kIconLaunch, tr("Open"))) SDL_OpenURL(m_shareResult.url.c_str());
+            ImGui::SameLine();
+            if (actionButton(kIconCopy, tr("Copy"))) SDL_SetClipboardText(m_shareResult.url.c_str());
+            ImGui::SameLine();
+        }
+        ImGui::TextDisabled("%s", tr("Press Sync to keep sending more work to it. Back to main, once it is merged."));
+        if (actionButton(kIconCancel, tr("Close")) || mkkit::cancelPressed()) ImGui::CloseCurrentPopup();
+    } else {
+        ImGui::TextColored(theme::warning(), "%s", m_shareResult.loginNeeded ? tr("GitHub asked for a sign-in.") : m_shareResult.detail.c_str());
+        if (actionButton(kIconCancel, tr("Close")) || mkkit::cancelPressed()) ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void App::startHistoryJob(HistoryJob what, const std::vector<std::string>& args) {
     std::vector<std::string> command = {managerExe()};
     command.insert(command.end(), args.begin(), args.end());

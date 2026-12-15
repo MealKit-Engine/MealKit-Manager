@@ -126,6 +126,13 @@ void App::generalSettings() {
     if (iconButton(kIconFolder, tr("Location"))) pickFolder(3);
 
     ImGui::Spacing();
+    ImGui::SeparatorText(tr("Shared build cache"));
+    ImGui::TextDisabled("%s", tr("Optional: a ccache storage address your team shares (http://host:8080|layout=bazel, file:/mnt/team/ccache). Builds on Linux and macOS fetch what a team mate already compiled; changes apply after a restart."));
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputTextWithHint("##buildcache", tr("Empty: every PC compiles for itself"), m_buildCache, sizeof(m_buildCache), ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit())
+        saveBuildCache(m_buildCache);
+
+    ImGui::Spacing();
     ImGui::SeparatorText("MealKit Manager");
     ImGui::TextUnformatted(trf("Version %s", MKMANAGER_VERSION).c_str());
     // A newer Manager in the release index: applied only to the installed copy (a dev build in buildin is left alone)
