@@ -32,12 +32,12 @@ set(MKKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mkkit" CACHE PATH "MkKit 
 add_subdirectory(${MKKIT_DIR} ${CMAKE_CURRENT_BINARY_DIR}/mkkit)
 
 # Data layer (no window, used by tests)
-add_library(mkmanager_core STATIC src/Catalog.h src/Catalog.cpp src/Strings.h src/Strings.cpp)
+add_library(mkmanager_core STATIC src/Catalog.h src/Catalog.cpp src/Strings.h src/Strings.cpp src/Sync.h src/Sync.cpp)
 target_include_directories(mkmanager_core PUBLIC src)
 target_link_libraries(mkmanager_core PUBLIC mkcontract mkkit_strings)
 target_compile_features(mkmanager_core PUBLIC cxx_std_20)
 
-add_executable(MealKitManager WIN32 src/main.cpp src/App.h src/AppShared.h src/App.cpp src/AppProjects.cpp src/AppTools.cpp src/AppNewProject.cpp src/AppSettings.cpp src/Job.h src/Job.cpp)
+add_executable(MealKitManager WIN32 src/main.cpp src/App.h src/AppShared.h src/App.cpp src/AppProjects.cpp src/AppTools.cpp src/AppNewProject.cpp src/AppSettings.cpp src/Job.h src/Job.cpp src/Sync.h src/SyncGlue.h src/SyncGlue.cpp src/AppSync.cpp)
 target_link_libraries(MealKitManager PRIVATE mkmanager_core mkmanager_imgui mkkit_sdl_app SDL3::SDL3-static)
 target_compile_definitions(MealKitManager PRIVATE MKMANAGER_VERSION="${PROJECT_VERSION}")
 

@@ -33,6 +33,9 @@ private:
     unsigned long long m_startTicks = 0;
 };
 
+// Runs a program to completion on this thread and returns its exit code; stdout and stderr go to output (no console window on Windows)
+int runProcess(const std::vector<std::string>& args, std::string& output);
+
 // Launches a program without waiting (editor, tools). A reason on failure
 bool launchDetached(const std::vector<std::string>& args, std::string& error);
 

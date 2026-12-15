@@ -3,6 +3,8 @@
 //   MealKitManager --list      prints project/engine/tool lists without a window (for tests/scripts)
 //   MealKitManager [--engine <engine>] --new <name> --path <location> [--template arena|empty|empty2d|coop|<sample repo address or folder>] [--modules a,b]   new project without a window (same script as the screen's [New Project])
 //   MealKitManager --get <git address> [--path <location>]       clones a game, adds it to the list and installs the engine version it needs
+//   MealKitManager --sync <project folder> [--mine <file>]... [--received <file>]...   commit my changes, receive, build, push (prints SYNC lines, exit code: Sync.h);
+//                  after "conflicts" run it again with a choice per listed file;   --sync-abort <project folder>   gives up an open merge
 //   MealKitManager --open <project folder>                         opens that project in its engine's editor without a window
 //   MealKitManager --releases | --install-engine <version> | --install-tool <name>   the release index (MEALKIT_RELEASE_INDEX) / install from it
 //   (run from a downloaded package, with SETUP beside the exe)          installs itself with shortcuts and starts the installed copy (--no-launch: doesn't start it)
@@ -11,6 +13,7 @@
 #include "App.h"
 #include "Theme.h"
 #include "Strings.h"
+#include "SyncGlue.h"
 
 #include <mkcontract/Files.h>
 #include <mkcontract/User.h>
@@ -25,6 +28,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <string>
 #if defined(_WIN32)
 #include <process.h> // _getpid (--uninstall)
@@ -178,6 +182,15 @@ int getGame(mkmanager::Catalog& catalog, const std::string& address, const std::
     return 0;
 }
 
+// --sync / --sync-abort: the screen's [Sync] runs this as a job (the same code, a process of its own), scripts can too
+int syncCommand(const std::string& folder, const std::map<std::string, bool>& choices, bool abort) {
+    mkmanager::Sync sync = mkmanager::makeProjectSync(folder);
+    SDL_setenv_unsafe("GIT_TERMINAL_PROMPT", "0", 1); // a private repository without a login fails with a message instead of waiting for a password
+    mkmanager::SyncResult result = abort ? sync.abort() : choices.empty() ? sync.start() : sync.resolve(choices);
+    std::printf("%s", mkmanager::formatSyncResult(result).c_str());
+    return mkmanager::syncExitCode(result.state);
+}
+
 // A downloaded Manager package (scripts\package.ps1) has a SETUP file beside the exe. Run from there, the Manager installs itself into
 // <user folder>\manager with its Start menu and desktop shortcuts (install.ps1 self), starts the installed copy and quits.
 // Returns -1 when this isn't a package run (go on normally), otherwise the exit code.
@@ -303,7 +316,9 @@ int main(int argc, char** argv) {
     std::string engine, newName, newPath, newTemplate, newModules, open;
     mkkit::CommonArgs common; // --frames, --capture, --lang (mkkit/AppFrame.h)
     bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false;
-    std::string installVersion, installTool, askEngine, getAddress;
+    std::string installVersion, installTool, askEngine, getAddress, syncFolder;
+    std::map<std::string, bool> syncChoices;
+    bool syncAbort = false;
     for (int i = 1; i < argc; ++i) {
         if (common.take(i, argc, argv)) continue;
         if (std::strcmp(argv[i], "--engine") == 0 && i + 1 < argc) engine = argv[++i];
@@ -313,6 +328,10 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--path") == 0 && i + 1 < argc) newPath = argv[++i];
         else if (std::strcmp(argv[i], "--open") == 0 && i + 1 < argc) open = argv[++i];
         else if (std::strcmp(argv[i], "--get") == 0 && i + 1 < argc) getAddress = argv[++i];
+        else if (std::strcmp(argv[i], "--sync") == 0 && i + 1 < argc) syncFolder = argv[++i];
+        else if (std::strcmp(argv[i], "--sync-abort") == 0 && i + 1 < argc) syncFolder = argv[++i], syncAbort = true;
+        else if (std::strcmp(argv[i], "--mine") == 0 && i + 1 < argc) syncChoices[argv[++i]] = true;
+        else if (std::strcmp(argv[i], "--received") == 0 && i + 1 < argc) syncChoices[argv[++i]] = false;
         else if (std::strcmp(argv[i], "--list") == 0) list = true;
         else if (std::strcmp(argv[i], "--releases") == 0) releases = true;
         else if (std::strcmp(argv[i], "--engines") == 0) enginesTab = true;
@@ -331,6 +350,7 @@ int main(int argc, char** argv) {
         }
     }
     if (uninstall) return uninstallManager(assumeYes);
+    if (!syncFolder.empty()) return syncCommand(syncFolder, syncChoices, syncAbort);
     removeOldExe();
     if (releases || !installVersion.empty() || !installTool.empty()) return installCommand(installVersion, installTool);
     if (common.frames == 0 && !list && newName.empty() && open.empty() && getAddress.empty()) {

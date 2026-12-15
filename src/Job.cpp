@@ -38,34 +38,38 @@ bool Job::start(const std::string& label, std::vector<std::string> args) {
     m_finished = false;
     m_running = true;
     m_thread = std::thread([this, args = std::move(args)] {
-        const std::vector<const char*> list = argv(args);
-        SDL_PropertiesID props = SDL_CreateProperties();
-        SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<char**>(list.data()));
-        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-        SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
-#ifdef _WIN32
-        // Without a console window. Windows only: elsewhere SDL can't read a background process's exit code (always 0)
-        SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-#endif
-        SDL_Process* process = SDL_CreateProcessWithProperties(props);
-        SDL_DestroyProperties(props);
-        if (!process) {
-            m_output = std::string("Cannot start ") + args[0] + ": " + SDL_GetError();
-            m_exitCode = -1;
-        } else {
-            size_t size = 0;
-            int code = 0;
-            if (char* text = static_cast<char*>(SDL_ReadProcess(process, &size, &code))) {
-                m_output.assign(text, size);
-                SDL_free(text);
-            }
-            m_exitCode = code;
-            SDL_DestroyProcess(process);
-        }
+        m_exitCode = runProcess(args, m_output);
         m_finished = true;
         m_running = false;
     });
     return true;
+}
+
+int runProcess(const std::vector<std::string>& args, std::string& output) {
+    output.clear();
+    const std::vector<const char*> list = argv(args);
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<char**>(list.data()));
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+#ifdef _WIN32
+    // Without a console window. Windows only: elsewhere SDL can't read a background process's exit code (always 0)
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+#endif
+    SDL_Process* process = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (!process) {
+        output = std::string("Cannot start ") + args[0] + ": " + SDL_GetError();
+        return -1;
+    }
+    size_t size = 0;
+    int code = 0;
+    if (char* text = static_cast<char*>(SDL_ReadProcess(process, &size, &code))) {
+        output.assign(text, size);
+        SDL_free(text);
+    }
+    SDL_DestroyProcess(process);
+    return code;
 }
 
 bool Job::takeFinished() {

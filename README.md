@@ -44,6 +44,8 @@ MealKitManager --open <project folder>                  open a project in its en
 MealKitManager (from an unzipped package, SETUP beside it)   install into %LOCALAPPDATA%\MealKit\manager with Start menu + desktop shortcuts, start it
 MealKitManager --releases                               engines in the release index (the published one, or MEALKIT_RELEASE_INDEX: url or path)
 MealKitManager --get <git address> [--path <location>]  clone a game, add it to the list and install the engine version it needs
+MealKitManager --sync <project folder> [--mine <file>]... [--received <file>]...   commit my changes, receive, build the game code, push (the project menu's [Sync]); after "conflicts" run again with a choice per file
+MealKitManager --sync-abort <project folder>            give up an open merge
 MealKitManager --install-tool <name>                    install or update a tool from the index into %LOCALAPPDATA%\MealKit\tools\<name> (refused while it or the editor runs)
 MealKitManager --install-engine <version>               download, check and install one into %LOCALAPPDATA%\MealKit\engines\<version>
 MealKitManager --uninstall [--yes]                      remove the installed Manager, its shortcuts and Installed apps entry (engines stay)

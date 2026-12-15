@@ -19,6 +19,8 @@ void App::buildCommands(const std::string& userDir) {
         {.name = trn("Open in Editor"), .chord = ImGuiKey_Enter, .chord2 = ImGuiKey_KeypadEnter, .enabled = onSelected,
          .run = [this, selected] { if (const Project* p = selected()) requestRow(p->directory, RowAction::Open); }, .section = trn("Edit"),
          .keysApply = list},
+        {.name = trn("Sync"), .enabled = onSelected, .run = [this, selected] { if (const Project* p = selected()) requestRow(p->directory, RowAction::Sync); },
+         .section = trn("Edit")},
         {.name = trn("Rename"), .chord = kRename, .enabled = [this, selected, idle] { return selected() && idle() && canRename(*selected()); },
          .run = [this, selected] { if (const Project* p = selected()) startRename(*p); }, .section = trn("Edit"), .keysApply = list},
         {.name = trn("Remove from List"), .chord = kDelete, .enabled = [selected] { return selected() != nullptr; },
@@ -141,6 +143,11 @@ void App::toolchainBanner() {
 }
 
 void App::finishJob() {
+    if (!m_jobSync.empty()) {
+        finishSync();
+        reload();
+        return;
+    }
     const bool ok = m_job.exitCode() == 0;
     setStatus(ok ? trf("%s: done", m_job.label().c_str()) : trf("%s: failed (exit code %d)", m_job.label().c_str(), m_job.exitCode()), !ok);
     m_jobOutput = ok ? std::string() : m_job.output();
@@ -329,6 +336,7 @@ void App::drawWindow() {
         statusBar();
     }
     newProjectPopup();
+    syncDialog();
     settingsPopup();
     engineInstallPopup();
     renamePopup();
@@ -599,6 +607,7 @@ void App::renamePopup() {
 void App::projectMenu(const Project& p, bool busy) {
     ImGui::BeginDisabled(busy || !p.valid);
     if (ImGui::MenuItem(tr("Open in Editor"), m_shell.commands.shortcutOf("Open in Editor").c_str())) requestRow(p.directory, RowAction::Open);
+    if (ImGui::MenuItem(tr("Sync"))) requestRow(p.directory, RowAction::Sync);
     ImGui::EndDisabled();
     openWithMenu(p, busy);
     ImGui::Separator();
@@ -734,6 +743,7 @@ void App::projectsTab() {
         for (const Project& p : m_catalog.projects()) {
             if (!sameDirectory(p.directory, folder) || !p.valid) continue;
             if (action == RowAction::Open) openProject(p);
+            else if (action == RowAction::Sync) startSync(p);
             else if (action == RowAction::Upgrade) {
                 if (const Engine* engine = m_catalog.engineFor(p))
                     runScript(tr("Upgrade"), pathJoin(engine->directory, "tools/upgrade_project.ps1"), {"-Project", p.directory});

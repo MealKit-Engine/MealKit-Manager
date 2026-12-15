@@ -4,6 +4,7 @@
 // the page below it, and a status strip only while a job runs or after one failed. Window/fonts/loop are in main.cpp.
 #include "Catalog.h"
 #include "Job.h"
+#include "Sync.h"
 
 #include <mkcontract/Modules.h>
 #include <mkkit/Shell.h>
@@ -209,13 +210,23 @@ private:
     std::string m_pendingFavorite;
     bool m_pendingFavoriteOn = false;
     // Row actions (the row's buttons, Enter, double-click and the menu), run after the list is drawn
-    enum class RowAction { Open, Upgrade, InstallEngine, Locate };
+    enum class RowAction { Open, Upgrade, InstallEngine, Locate, Sync };
     std::string m_pendingAction;
     RowAction m_pendingKind = RowAction::Open;
     void requestRow(const std::string& folder, RowAction kind) {
         m_pendingAction = folder;
         m_pendingKind = kind;
     }
+    // [Sync] (AppSync.cpp): the job runs "MealKitManager --sync <folder>"; conflicts open a dialog with a choice per file
+    std::string m_jobSync;                 // project folder of the running sync job
+    std::string m_syncFolder;              // the folder whose merge waits for the choices
+    std::vector<std::string> m_syncFiles;  // conflicted files
+    std::vector<int> m_syncChoice;         // 0 = mine, 1 = received, per file
+    bool m_openSyncDialog = false;
+    void startSync(const Project& project);
+    void continueSync(bool cancel);
+    void finishSync();
+    void syncDialog();
     void projectList(bool busy);
     const Project* selectedProject() const;
     void projectMenu(const Project& p, bool busy);

@@ -2,6 +2,7 @@
 //   mkmanager_tests   PASS or FAILED at the end
 #include "Catalog.h"
 #include "Strings.h"
+#include "Sync.h"
 
 #include <mkkit/StringsTest.h>
 
@@ -12,6 +13,10 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
 
 namespace fs = std::filesystem;
 using namespace mkmanager;
@@ -290,6 +295,160 @@ static void testRepoFolderName() {
     CHECK(repoFolderName("C:\\Games\\Party") == "Party" && repoFolderName("..").empty() && repoFolderName("").empty());
 }
 
+// ---- Sync: real git repositories in the temp folder (skipped when git isn't installed) ----
+int runGit(const std::vector<std::string>& args, std::string& output) {
+    std::string command;
+    for (const std::string& a : args) command += (command.empty() ? "" : " ") + std::string("\"") + a + "\"";
+#ifdef _WIN32
+    command = "\"" + command + " 2>&1\"";
+    FILE* pipe = _popen(command.c_str(), "r");
+#else
+    command += " 2>&1";
+    FILE* pipe = popen(command.c_str(), "r");
+#endif
+    if (!pipe) return -1;
+    output.clear();
+    char buffer[512];
+    while (size_t n = std::fread(buffer, 1, sizeof(buffer), pipe)) output.append(buffer, n);
+#ifdef _WIN32
+    return _pclose(pipe);
+#else
+    const int status = pclose(pipe);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+}
+
+std::string gitOut(const fs::path& dir, const std::vector<std::string>& args) {
+    std::vector<std::string> command = {"git", "-C", str(dir)};
+    command.insert(command.end(), args.begin(), args.end());
+    std::string out;
+    runGit(command, out);
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    return out;
+}
+
+std::string readText(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+void testSync(const fs::path& root) {
+    if (!gitAvailable(runGit)) {
+        std::printf("  (git isn't installed: Sync tests skipped)\n");
+        return;
+    }
+    const fs::path origin = root / "origin.git", a = root / "A", b = root / "B";
+    std::string out;
+    runGit({"git", "init", "--bare", "--initial-branch=main", str(origin)}, out);
+    runGit({"git", "clone", str(origin), str(a)}, out);
+    for (const fs::path& dir : {a}) {
+        gitOut(dir, {"config", "user.name", "Tester"});
+        gitOut(dir, {"config", "user.email", "t@example.com"});
+        gitOut(dir, {"checkout", "-b", "main"});
+    }
+    write(a / "mealkit.project", "@format project 1\nname G\nengineVersion 0.9.48\n");
+    write(a / "data/a.txt", "one\n");
+    write(a / "code.txt", "good\n");
+    gitOut(a, {"add", "-A"});
+    gitOut(a, {"commit", "-m", "seed"});
+    gitOut(a, {"push", "-u", "origin", "main"});
+    runGit({"git", "clone", str(origin), str(b)}, out);
+    gitOut(b, {"config", "user.name", "Tester B"});
+    gitOut(b, {"config", "user.email", "b@example.com"});
+
+    int builds = 0;
+    std::vector<std::string> engines;
+    // The "game code" is code.txt: a build fails while it says bad
+    auto hooksFor = [&](const fs::path& dir) {
+        SyncHooks hooks;
+        hooks.ensureEngine = [&](const std::string& version, std::string&) {
+            engines.push_back(version);
+            return true;
+        };
+        hooks.build = [&builds, dir](std::string& log) {
+            ++builds;
+            if (readText(dir / "code.txt").find("bad") != std::string::npos) {
+                log = "error: code.txt is bad\n";
+                return false;
+            }
+            return true;
+        };
+        return hooks;
+    };
+    auto sync = [&](const fs::path& dir) { return Sync(str(dir), runGit, hooksFor(dir)); };
+
+    // 1. A changes data and syncs: committed, built, pushed
+    write(a / "data/a.txt", "A1\n");
+    SyncResult r = sync(a).start();
+    CHECK(r.state == SyncState::Done && r.sent == 1 && r.received == 0);
+    CHECK(builds == 1 && engines.size() == 1 && engines[0] == "0.9.48");
+    CHECK(gitOut(origin, {"rev-parse", "main"}) == gitOut(a, {"rev-parse", "HEAD"}));
+
+    // 2. B has nothing of its own and receives it
+    r = sync(b).start();
+    CHECK(r.state == SyncState::Done && r.received == 1 && r.sent == 0);
+    CHECK(readText(b / "data/a.txt") == "A1\n");
+
+    // 3. Both change a.txt: A goes first, B gets the file list and keeps its own
+    write(a / "data/a.txt", "from A\n");
+    CHECK(sync(a).start().state == SyncState::Done);
+    write(b / "data/a.txt", "from B\n");
+    write(b / "data/only_b.txt", "b\n");
+    Sync syncB = sync(b);
+    r = syncB.start();
+    CHECK(r.state == SyncState::Conflicts && r.conflicts.size() == 1 && r.conflicts[0] == "data/a.txt");
+    r = syncB.resolve({});
+    CHECK(r.state == SyncState::Conflicts); // no choice yet: the merge stays open
+    // The window was closed on the conflicts and the sync is started again: the same conflicts, not their markers committed as my work
+    r = sync(b).start();
+    CHECK(r.state == SyncState::Conflicts && r.conflicts.size() == 1 && r.conflicts[0] == "data/a.txt");
+    CHECK(readText(b / "data/a.txt").find("<<<<<<<") != std::string::npos);
+    r = syncB.resolve({{"data/a.txt", true}});
+    CHECK(r.state == SyncState::Done && r.sent >= 1);
+    CHECK(readText(b / "data/a.txt") == "from B\n" && readText(b / "data/only_b.txt") == "b\n");
+    CHECK(gitOut(origin, {"rev-parse", "main"}) == gitOut(b, {"rev-parse", "HEAD"}));
+
+    // 4. The same again, taking the received file
+    CHECK(sync(a).start().state == SyncState::Done);
+    write(a / "data/a.txt", "A again\n");
+    CHECK(sync(a).start().state == SyncState::Done);
+    write(b / "data/a.txt", "B again\n");
+    Sync syncB2 = sync(b);
+    CHECK(syncB2.start().state == SyncState::Conflicts);
+    r = sync(b).resolve({{"data/a.txt", false}}); // a new object: what another process does
+    CHECK(r.state == SyncState::Done && readText(b / "data/a.txt") == "A again\n");
+
+    // 5. Received code that doesn't build: back to my last commit, my data stays, nothing is pushed
+    CHECK(sync(a).start().state == SyncState::Done);
+    write(a / "code.txt", "bad\n");
+    CHECK(sync(a).start().state == SyncState::BuildFailed); // A's own new code doesn't build either: nothing pushed
+    const std::string remoteBefore = gitOut(origin, {"rev-parse", "main"});
+    gitOut(a, {"reset", "--hard", "origin/main"});
+    write(a / "code.txt", "good2\n");
+    CHECK(sync(a).start().state == SyncState::Done);
+    write(a / "code.txt", "bad\n");
+    gitOut(a, {"add", "-A"});
+    gitOut(a, {"commit", "-m", "code that breaks"});
+    gitOut(a, {"push", "origin", "main"}); // pushed by a programmer who didn't build
+    write(b / "data/mine.txt", "mine\n");
+    const int buildsBefore = builds;
+    r = sync(b).start();
+    CHECK(r.state == SyncState::BuildFailed && r.received >= 1);
+    CHECK(r.log.find("code.txt is bad") != std::string::npos);
+    CHECK(readText(b / "data/mine.txt") == "mine\n");          // my change survived the way back
+    CHECK(readText(b / "code.txt").find("bad") == std::string::npos);
+    CHECK(builds == buildsBefore + 2);                         // the failed build and the one that restores the binaries
+    CHECK(gitOut(origin, {"rev-parse", "main"}) != gitOut(b, {"rev-parse", "HEAD"})); // not pushed
+    (void)remoteBefore;
+
+    // 6. No connection: my changes are committed here and the sync says so
+    gitOut(b, {"remote", "set-url", "origin", str(root / "missing.git")});
+    write(b / "data/offline.txt", "o\n");
+    r = sync(b).start();
+    CHECK(r.state == SyncState::Offline);
+    CHECK(gitOut(b, {"status", "--porcelain"}).empty() && gitOut(b, {"log", "-1", "--format=%s"}).find("Sync") == 0);
+}
+
 int main() {
     const fs::path root = fs::temp_directory_path() / "mkmanager_tests";
     std::error_code ec;
@@ -302,6 +461,7 @@ int main() {
     testEngineMatching(root);
     testTemplates(root);
     testRepoFolderName();
+    testSync(root / "sync");
     fs::remove_all(root, ec);
     std::printf(g_failures ? "FAILED (%d)\n" : "PASS\n", g_failures);
     return g_failures ? 1 : 0;

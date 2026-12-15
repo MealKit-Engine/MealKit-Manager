@@ -242,6 +242,20 @@ constexpr mkkit::Translation kKorean[] = {
     {"View", "보기"},
     {"Open Project", "프로젝트 열기"},
     {"Keyboard Shortcuts", "단축키"},
+    {"Sync", "동기화"},
+    {"Syncing %s...", "%s 동기화 중..."},
+    {"Synced %s: %d received, %d sent", "%s 동기화 완료: 받은 것 %d개, 보낸 것 %d개"},
+    {"Both sides changed some files: choose which to keep.", "양쪽이 바꾼 파일이 있어요. 남길 쪽을 골라요."},
+    {"Files changed on both sides", "양쪽에서 바뀐 파일"},
+    {"Pick which version of each file to keep. The other one is dropped.", "파일마다 남길 쪽을 골라요. 고르지 않은 쪽은 버려져요."},
+    {"Mine", "내 것"},
+    {"Received", "받은 것"},
+    {"Apply and Sync", "적용하고 동기화"},
+    {"The new code from the others doesn't build. This PC keeps its last working version and your changes are saved. Send the output to a programmer.",
+     "다른 사람이 올린 새 코드가 빌드되지 않아요. 이 PC는 마지막으로 잘 되던 버전을 유지하고, 내 변경은 저장돼 있어요. 출력을 프로그래머에게 보내요."},
+    {"No connection: your changes are saved on this PC and the last build still works.", "연결이 안 돼요. 내 변경은 이 PC에 저장됐고, 마지막 빌드는 그대로 쓸 수 있어요."},
+    {"Received and built, but uploading failed: %s", "받고 빌드까지 했지만 올리지 못했어요: %s"},
+    {"Sync failed: %s", "동기화 실패: %s"},
 };
 
 } // namespace
