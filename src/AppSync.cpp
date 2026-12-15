@@ -88,6 +88,7 @@ void App::syncDialog() {
     ImGui::Spacing();
     for (size_t i = 0; i < m_syncFiles.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(m_syncFiles[i].c_str());
         ImGui::SameLine(std::max(ImGui::GetContentRegionAvail().x * 0.55f, 260.0f * ImGui::GetStyle().FontScaleDpi));
         ImGui::RadioButton(tr("Mine"), &m_syncChoice[i], 0);

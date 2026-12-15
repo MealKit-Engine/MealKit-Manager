@@ -70,6 +70,12 @@ public:
     void showToolsPage() { m_page = Page::Tools; }
     void showSettings() { m_openSettings = true; } // --settings: General
     void showNewProject() { m_openNew = true; }     // --new-dialog
+    // --sync-dialog <file,file>: the conflict dialog with these files (screen check; applying it would run a sync of no folder)
+    void showSyncConflicts(const std::vector<std::string>& files) {
+        m_syncFiles = files;
+        m_syncChoice.assign(files.size(), 0);
+        m_openSyncDialog = true;
+    }
     void showEngineInstall(const std::string& version) { m_askEngine = version; } // --ask-engine <version>: the install dialog (screen check)
 
 private:

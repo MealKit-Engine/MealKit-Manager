@@ -316,7 +316,7 @@ int main(int argc, char** argv) {
     std::string engine, newName, newPath, newTemplate, newModules, open;
     mkkit::CommonArgs common; // --frames, --capture, --lang (mkkit/AppFrame.h)
     bool list = false, releases = false, enginesTab = false, toolsTab = false, settings = false, newDialog = false, noLaunch = false, uninstall = false, assumeYes = false;
-    std::string installVersion, installTool, askEngine, getAddress, syncFolder;
+    std::string installVersion, installTool, askEngine, getAddress, syncFolder, syncDialog;
     std::map<std::string, bool> syncChoices;
     bool syncAbort = false;
     for (int i = 1; i < argc; ++i) {
@@ -328,6 +328,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--path") == 0 && i + 1 < argc) newPath = argv[++i];
         else if (std::strcmp(argv[i], "--open") == 0 && i + 1 < argc) open = argv[++i];
         else if (std::strcmp(argv[i], "--get") == 0 && i + 1 < argc) getAddress = argv[++i];
+        else if (std::strcmp(argv[i], "--sync-dialog") == 0 && i + 1 < argc) syncDialog = argv[++i];
         else if (std::strcmp(argv[i], "--sync") == 0 && i + 1 < argc) syncFolder = argv[++i];
         else if (std::strcmp(argv[i], "--sync-abort") == 0 && i + 1 < argc) syncFolder = argv[++i], syncAbort = true;
         else if (std::strcmp(argv[i], "--mine") == 0 && i + 1 < argc) syncChoices[argv[++i]] = true;
@@ -397,6 +398,16 @@ int main(int argc, char** argv) {
         if (settings) app.showSettings();
         if (newDialog) app.showNewProject();
         if (!askEngine.empty()) app.showEngineInstall(askEngine);
+        if (!syncDialog.empty()) {
+            std::vector<std::string> files;
+            for (size_t from = 0; from <= syncDialog.size();) {
+                const size_t comma = syncDialog.find(',', from);
+                files.push_back(syncDialog.substr(from, comma == std::string::npos ? std::string::npos : comma - from));
+                if (comma == std::string::npos) break;
+                from = comma + 1;
+            }
+            app.showSyncConflicts(files);
+        }
     };
     hooks.event = [&](const SDL_Event& event) {
         if (event.type == SDL_EVENT_WINDOW_MOVED || event.type == SDL_EVENT_WINDOW_RESIZED) trackPlacement(app.window, normal);
