@@ -461,6 +461,7 @@ void App::drawWindow() {
     loginWaitDialog();
     settingsPopup();
     engineInstallPopup();
+    modsDialog();
     renamePopup();
     movePopup();
     ImGui::End();
@@ -801,6 +802,9 @@ void App::projectMenu(const Project& p, bool busy) {
     ImGui::Separator();
     ImGui::BeginDisabled(!p.valid);
     if (ImGui::MenuItem(tr("Change Icon..."))) pickIcon(p.directory);
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(!p.valid);
+    if (ImGui::MenuItem(tr("Mods..."))) openMods(p);
     ImGui::EndDisabled();
     ImGui::BeginDisabled(!p.valid || p.icon.empty());
     if (ImGui::MenuItem(tr("Use Default Icon"))) resetIcon(p.directory);

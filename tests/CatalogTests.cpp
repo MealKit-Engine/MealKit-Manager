@@ -166,6 +166,47 @@ void testLanguages(const fs::path& root) {
     CHECK(installedLanguages(str(root / "none")).empty());
 }
 
+// Mods of a game: install a pack (and its manifest), list by order, switch off through disabled.txt, update by id, remove
+void testMods(const fs::path& root) {
+    const std::string folder = modsFolderOf("coop", str(root / "data"));
+    CHECK(folder == str(root / "data" / "coop" / "mods"));
+    CHECK(modsFolderOf("", str(root)).empty() && installedMods(folder).empty());
+    const fs::path src = root / "src-mods";
+    write(src / "pirate.pak", std::string("MKPAK\0\0\0", 8) + "data");
+    write(src / "pirate.pak.info", "# made by --make-mod\nid = pirate\nversion = 1.0\ntitle = Pirate English\norder = 10\n");
+    write(src / "plain.pak", std::string("MKPAK\0\0\0", 8) + "data2");
+    write(src / "junk.pak", "not a pack");
+    write(src / "notes.txt", "x");
+    InstalledMod m;
+    std::string error;
+    CHECK(installMod(str(src / "pirate.pak"), folder, m, error) && m.id == "pirate" && m.version == "1.0" && m.title == "Pirate English" && m.order == 10 && !m.disabled);
+    CHECK(installMod(str(src / "plain.pak"), folder, m, error) && m.id == "plain" && m.order == 0); // no manifest: the file name, and one is written
+    CHECK(fs::exists(root / "data" / "coop" / "mods" / "plain.pak.info"));
+    CHECK(!installMod(str(src / "junk.pak"), folder, m, error) && error.find("not a MealKit pack") != std::string::npos);
+    CHECK(!installMod(str(src / "notes.txt"), folder, m, error) && !installMod(str(src / "missing.pak"), folder, m, error));
+    auto list = installedMods(folder);
+    CHECK(list.size() == 2 && list[0].id == "plain" && list[1].id == "pirate"); // by order, then id
+
+    CHECK(setModDisabled(folder, "pirate", true, error) && setModDisabled(folder, "pirate", true, error));
+    std::string text;
+    write(root / "data" / "coop" / "mods" / "disabled.txt", "# my notes\npirate\nother\n");
+    CHECK(setModDisabled(folder, "pirate", true, error)); // already there: written once, comments kept
+    CHECK(mkcontract::readFile(folder + "/disabled.txt", text) && text == "# my notes\npirate\nother\n");
+    list = installedMods(folder);
+    CHECK(list[1].id == "pirate" && list[1].disabled && !list[0].disabled);
+    CHECK(setModDisabled(folder, "pirate", false, error));
+    CHECK(mkcontract::readFile(folder + "/disabled.txt", text) && text == "# my notes\nother\n");
+
+    // An update: a newer pack of the same id replaces the old one
+    write(src / "pirate.pak.info", "id = pirate\nversion = 1.1\n");
+    CHECK(installMod(str(src / "pirate.pak"), folder, m, error) && m.version == "1.1");
+    CHECK(installedMods(folder).size() == 2);
+    CHECK(setModDisabled(folder, "plain", true, error) && removeMod(folder, "plain", error));
+    CHECK(installedMods(folder).size() == 1 && !fs::exists(root / "data" / "coop" / "mods" / "plain.pak.info"));
+    CHECK(mkcontract::readFile(folder + "/disabled.txt", text) && text.find("plain") == std::string::npos);
+    CHECK(!removeMod(folder, "plain", error));
+}
+
 // Every tr()/trf()/trn() text of the app has its Korean line (mkkit/StringsTest.h)
 void testTranslations() {
     setLanguage("ko");
@@ -617,6 +658,7 @@ int main() {
     testCatalog(root);
     testKeys(root);
     testLanguages(root);
+    testMods(root / "mods");
     testTranslations();
     testReleases();
     testTempFolder(root);

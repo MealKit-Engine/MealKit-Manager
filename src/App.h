@@ -121,6 +121,15 @@ private:
     std::string m_pickedIcon;
     void pickIcon(const std::string& project);
     void takePickedIcon();
+    // Mods of a project's game (Catalog.h "Mods of a game"): [Mods...] in the project's menu opens the dialog; the pack file dialog returns on another thread
+    std::string m_modsProject, m_modsGame; // the project folder and the game's name (mealkit.project name); blank = closed
+    std::string m_modsFolder;
+    std::vector<InstalledMod> m_mods;
+    std::string m_pickedMod;            // the picked .pak ("\x01" while the dialog is open)
+    std::string m_modConfirmRemove;     // the id whose [Delete] was pressed once
+    void openMods(const Project& project);
+    void modsDialog();
+    void pickMod();
     void resetIcon(const std::string& project);
     // Tools page (docs/UX_REVIEW.md 3.6): the suite's own tools (always shown), installed tools and the release index's tools merged by name
     struct ToolRowView {

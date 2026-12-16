@@ -110,6 +110,29 @@ struct InstalledLanguage {
     std::string code, name, version;
 };
 std::vector<InstalledLanguage> installedLanguages(const std::string& root = languagesRoot());
+// Mods of a game (engine docs/MODDING.md): packs "<id>.pak" with a "<id>.pak.info" manifest in <game data>/<game name>/mods, where the game
+// finds them. The Manager copies a mod pack in, switches it off through the game's mods/disabled.txt (one id per line) and deletes it. A game reads the
+// folder at start, so a change counts from the next run. The game checks the pack itself when it mounts it; the Manager only checks that the file is a pack
+struct InstalledMod {
+    std::string id, version, title;
+    std::string file;     // the .pak
+    int order = 0;
+    bool disabled = false; // its id is in disabled.txt
+};
+// Where games keep their user data: %LOCALAPPDATA%, $XDG_DATA_HOME or ~/.local/share, ~/Library/Application Support (the engine's userDataDirectory)
+std::string gameDataRoot();
+// <root>/<game name>/mods (the folder is not created here)
+std::string modsFolderOf(const std::string& gameName, const std::string& root = gameDataRoot());
+// The packs in a mods folder, sorted by order then id; a pack without a manifest has its file name as id
+std::vector<InstalledMod> installedMods(const std::string& modsFolder);
+// Copies pakFile (and the .pak.info beside it, or a minimal one with the id) into modsFolder. Replaces an installed mod of the same id
+// (an update). false and a reason if the file isn't a MealKit pack or its id isn't valid
+bool installMod(const std::string& pakFile, const std::string& modsFolder, InstalledMod& installed, std::string& error);
+// Deletes the pack and its manifest, and the id from disabled.txt
+bool removeMod(const std::string& modsFolder, const std::string& id, std::string& error);
+// Adds or removes the id in disabled.txt (other lines and comments stay)
+bool setModDisabled(const std::string& modsFolder, const std::string& id, bool disabled, std::string& error);
+
 // Where installed tools go: <user folder>\tools\<tool> (where the editor's [Tools] menu and this Manager look)
 std::string toolsRoot();
 // The folder is inside this PC's temp folder (%TEMP%): throwaway and test projects the project list keeps out of the way

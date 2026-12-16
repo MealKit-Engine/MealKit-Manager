@@ -511,4 +511,159 @@ void Catalog::replaceProject(const std::string& from, const std::string& to) {
     if (favorite) mkcontract::setFavoriteProject(to, true);
 }
 
+// ---- Mods
+
+namespace {
+bool validModId(const std::string& id) {
+    if (id.empty() || id.size() > 48) return false;
+    return std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '-'; });
+}
+
+std::string trimmed(const std::string& s) {
+    const size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+// "key = value" lines of a mod manifest ('#' starts a comment)
+std::map<std::string, std::string> readModManifest(const std::string& file) {
+    std::map<std::string, std::string> out;
+    std::string text;
+    if (!mkcontract::readFile(file, text)) return out;
+    for (std::string line : lines(text)) {
+        if (const size_t hash = line.find('#'); hash != std::string::npos) line.erase(hash);
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        out[trimmed(line.substr(0, eq))] = trimmed(line.substr(eq + 1));
+    }
+    return out;
+}
+
+// The ids of disabled.txt without comments, blank lines and surrounding spaces
+std::vector<std::string> disabledIds(const std::string& modsFolder) {
+    std::vector<std::string> out;
+    std::string text;
+    if (!mkcontract::readFile(joinPath(modsFolder, "disabled.txt"), text)) return out;
+    for (std::string line : lines(text)) {
+        if (const size_t hash = line.find('#'); hash != std::string::npos) line.erase(hash);
+        line = trimmed(line);
+        if (!line.empty()) out.push_back(line);
+    }
+    return out;
+}
+
+bool looksLikePack(const std::string& file) {
+    std::string head;
+    std::ifstream in(mkcontract::pathOf(file), std::ios::binary);
+    head.resize(5);
+    return in.read(head.data(), 5) && head == "MKPAK";
+}
+
+InstalledMod readInstalledMod(const std::string& pak, const std::vector<std::string>& disabled) {
+    InstalledMod m;
+    m.file = pak;
+    const std::map<std::string, std::string> info = readModManifest(pak + ".info");
+    const auto get = [&](const char* key) { const auto it = info.find(key); return it == info.end() ? std::string() : it->second; };
+    m.id = get("id");
+    if (m.id.empty()) m.id = mkcontract::utf8Of(mkcontract::pathOf(pak).stem());
+    m.version = get("version");
+    m.title = get("title");
+    m.order = std::atoi(get("order").c_str());
+    m.disabled = std::find(disabled.begin(), disabled.end(), m.id) != disabled.end();
+    return m;
+}
+} // namespace
+
+std::string gameDataRoot() {
+#if defined(_WIN32)
+    if (const char* v = std::getenv("LOCALAPPDATA"); v && *v) return v;
+#elif defined(__APPLE__)
+    if (const char* v = std::getenv("HOME"); v && *v) return std::string(v) + "/Library/Application Support";
+#else
+    if (const char* v = std::getenv("XDG_DATA_HOME"); v && *v) return v;
+    if (const char* v = std::getenv("HOME"); v && *v) return std::string(v) + "/.local/share";
+#endif
+    return {};
+}
+
+std::string modsFolderOf(const std::string& gameName, const std::string& root) {
+    if (root.empty() || gameName.empty()) return {};
+    return joinPath(joinPath(root, gameName), "mods");
+}
+
+std::vector<InstalledMod> installedMods(const std::string& modsFolder) {
+    std::vector<InstalledMod> out;
+    if (modsFolder.empty()) return out;
+    const std::vector<std::string> disabled = disabledIds(modsFolder);
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(mkcontract::pathOf(modsFolder), ec)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".pak") continue;
+        out.push_back(readInstalledMod(mkcontract::utf8Of(entry.path()), disabled));
+    }
+    std::sort(out.begin(), out.end(), [](const InstalledMod& a, const InstalledMod& b) { return a.order != b.order ? a.order < b.order : a.id < b.id; });
+    return out;
+}
+
+bool installMod(const std::string& pakFile, const std::string& modsFolder, InstalledMod& installed, std::string& error) {
+    if (modsFolder.empty()) return error = "this game has no user folder on this PC", false;
+    const std::filesystem::path src = mkcontract::pathOf(pakFile);
+    if (src.extension() != ".pak") return error = "a mod is a .pak file", false;
+    if (!mkcontract::pathExists(pakFile)) return error = "the file is missing", false;
+    if (!looksLikePack(pakFile)) return error = "not a MealKit pack", false;
+    InstalledMod m = readInstalledMod(pakFile, {});
+    if (!validModId(m.id)) return error = "the mod id \"" + m.id + "\" is not valid (1-48 letters, digits, _ . -)", false;
+    std::error_code ec;
+    std::filesystem::create_directories(mkcontract::pathOf(modsFolder), ec);
+    // A mod of this id already installed (maybe under another file name) is the one being updated
+    for (const InstalledMod& old : installedMods(modsFolder)) {
+        if (old.id != m.id) continue;
+        std::filesystem::remove(mkcontract::pathOf(old.file), ec);
+        std::filesystem::remove(mkcontract::pathOf(old.file + ".info"), ec);
+    }
+    const std::string dst = joinPath(modsFolder, m.id + ".pak");
+    std::filesystem::copy_file(src, mkcontract::pathOf(dst), std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) return error = "cannot copy the pack: " + ec.message(), false;
+    const std::string infoSrc = pakFile + ".info";
+    if (mkcontract::pathExists(infoSrc)) {
+        std::filesystem::copy_file(mkcontract::pathOf(infoSrc), mkcontract::pathOf(dst + ".info"), std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) return error = "cannot copy the manifest: " + ec.message(), false;
+    } else if (!mkcontract::writeFile(dst + ".info", "id = " + m.id + "\n")) {
+        return error = "cannot write the manifest", false;
+    }
+    installed = readInstalledMod(dst, disabledIds(modsFolder));
+    return true;
+}
+
+bool removeMod(const std::string& modsFolder, const std::string& id, std::string& error) {
+    for (const InstalledMod& m : installedMods(modsFolder)) {
+        if (m.id != id) continue;
+        std::error_code ec;
+        std::filesystem::remove(mkcontract::pathOf(m.file), ec);
+        if (ec) return error = "cannot delete " + m.file + ": " + ec.message(), false;
+        std::filesystem::remove(mkcontract::pathOf(m.file + ".info"), ec);
+        return setModDisabled(modsFolder, id, false, error);
+    }
+    return error = "no mod with the id " + id, false;
+}
+
+bool setModDisabled(const std::string& modsFolder, const std::string& id, bool disabled, std::string& error) {
+    const std::string file = joinPath(modsFolder, "disabled.txt");
+    std::string text;
+    mkcontract::readFile(file, text);
+    std::string out;
+    bool present = false;
+    for (const std::string& line : lines(text)) {
+        std::string body = line;
+        if (const size_t hash = body.find('#'); hash != std::string::npos) body.erase(hash);
+        if (trimmed(body) == id) {
+            present = true;
+            if (!disabled) continue; // dropped
+        }
+        out += line + "\n";
+    }
+    if (disabled && !present) out += id + "\n";
+    if (!disabled && !present) return true;
+    if (!mkcontract::writeFile(file, out)) return error = "cannot write " + file, false;
+    return true;
+}
+
 } // namespace mkmanager

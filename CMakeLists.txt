@@ -37,7 +37,7 @@ target_include_directories(mkmanager_core PUBLIC src)
 target_link_libraries(mkmanager_core PUBLIC mkcontract mkkit_strings)
 target_compile_features(mkmanager_core PUBLIC cxx_std_20)
 
-add_executable(MealKitManager WIN32 src/main.cpp src/App.h src/AppShared.h src/App.cpp src/AppProjects.cpp src/AppTools.cpp src/AppNewProject.cpp src/AppSettings.cpp src/Job.h src/Job.cpp src/Sync.h src/SyncGlue.h src/SyncGlue.cpp src/AppSync.cpp src/ImageFile.h src/ImageFile.cpp)
+add_executable(MealKitManager WIN32 src/main.cpp src/App.h src/AppShared.h src/App.cpp src/AppProjects.cpp src/AppTools.cpp src/AppMods.cpp src/AppNewProject.cpp src/AppSettings.cpp src/Job.h src/Job.cpp src/Sync.h src/SyncGlue.h src/SyncGlue.cpp src/AppSync.cpp src/ImageFile.h src/ImageFile.cpp)
 target_link_libraries(MealKitManager PRIVATE mkmanager_core mkmanager_imgui mkkit_sdl_app SDL3::SDL3-static)
 target_compile_definitions(MealKitManager PRIVATE MKMANAGER_VERSION="${PROJECT_VERSION}")
 
