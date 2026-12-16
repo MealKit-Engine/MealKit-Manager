@@ -88,9 +88,10 @@ void App::modsDialog() {
         } else if (iconButton(kIconRemove, tr("Delete"), true)) {
             m_modConfirmRemove = m.id;
         }
-        if (!m.needs.empty()) {
+        if (!m.needs.empty() || !m.scripts.empty()) {
             ImGui::Indent(24.0f * dpi);
-            ImGui::TextDisabled("%s", trf("Needs: %s", m.needs.c_str()).c_str());
+            if (!m.scripts.empty()) ImGui::TextDisabled("%s", trf("Script: %s (runs on this screen only)", m.scripts.c_str()).c_str());
+            if (!m.needs.empty()) ImGui::TextDisabled("%s", trf("Needs: %s", m.needs.c_str()).c_str());
             ImGui::Unindent(24.0f * dpi);
         }
         ImGui::PopID();

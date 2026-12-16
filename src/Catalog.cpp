@@ -568,6 +568,7 @@ InstalledMod readInstalledMod(const std::string& pak, const std::vector<std::str
     m.version = get("version");
     m.title = get("title");
     m.needs = get("needs");
+    m.scripts = get("scripts");
     m.order = std::atoi(get("order").c_str());
     m.disabled = std::find(disabled.begin(), disabled.end(), m.id) != disabled.end();
     return m;

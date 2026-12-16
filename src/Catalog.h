@@ -118,6 +118,7 @@ struct InstalledMod {
     std::string file;     // the .pak
     int order = 0;
     bool disabled = false; // its id is in disabled.txt
+    std::string scripts;   // the manifest's scripts line ("hud.wasm, extra.wasm": view scripts the pack carries, written by --make-mod), blank if none
     std::string needs;     // the manifest's needs line as written ("base-mod, ui-pack >= 1.2"), blank if none
 };
 // What the installed mods say about each other's "needs": a needed mod that is switched off, or older than asked for. A mod not found among the installed

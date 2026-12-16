@@ -350,6 +350,7 @@ constexpr mkkit::Translation kKorean[] = {
     {"Prepare models in %s", "%s의 모델 준비"},
     {"Preparing models in %s...", "%s의 모델을 준비하는 중..."},
     {"Needs: %s", "필요: %s"},
+    {"Script: %s (runs on this screen only)", "스크립트: %s (이 화면에서만 실행돼요)"},
     {"%s needs %s, which is switched off", "%s에는 %s이(가) 필요한데 꺼져 있어요"},
     {"%s needs %s %s or newer (installed: %s)", "%s에는 %s %s 이상이 필요해요 (설치됨: %s)"},
     {"Mods of %s", "%s의 모드"},

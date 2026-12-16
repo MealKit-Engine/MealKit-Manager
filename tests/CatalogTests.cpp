@@ -209,7 +209,11 @@ void testMods(const fs::path& root) {
     // needs: the manifest line is kept, and the installed mods are checked against each other (off, too old); an id not found may be a game pack
     write(src / "ui.pak", std::string("MKPAK\0\0\0", 8) + "u");
     write(src / "ui.pak.info", "id = ui\nversion = 1.0\nneeds = pirate >= 1.5, dlc-pack, plain\n");
-    CHECK(installMod(str(src / "ui.pak"), folder, m, error) && m.needs == "pirate >= 1.5, dlc-pack, plain");
+    CHECK(installMod(str(src / "ui.pak"), folder, m, error) && m.needs == "pirate >= 1.5, dlc-pack, plain" && m.scripts.empty());
+    write(src / "hud.pak", std::string("MKPAK\0\0\0", 8) + "h");
+    write(src / "hud.pak.info", "id = hud\nscripts = a.wasm, b.wasm\n");
+    CHECK(installMod(str(src / "hud.pak"), folder, m, error) && m.scripts == "a.wasm, b.wasm");
+    CHECK(removeMod(folder, "hud", error));
     CHECK(setModDisabled(folder, "plain", true, error));
     list = installedMods(folder);
     const auto problems = modNeedProblems(list);
