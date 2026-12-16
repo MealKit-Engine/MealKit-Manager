@@ -96,6 +96,20 @@ struct ToolRelease {
 };
 // "tool<TAB>name<TAB>version<TAB>size<TAB>url<TAB>sha256<TAB>protocol<TAB>engines[<TAB>summary<TAB>icon[<TAB>platform]]" lines (engines comma separated); other platforms dropped
 std::vector<ToolRelease> parseToolReleases(const std::string& output);
+// An editor language pack in the release index (engine tools\release_index.ps1 "languages"):
+// "language<TAB>code<TAB>name<TAB>version<TAB>size<TAB>url<TAB>sha256" lines; other lines are skipped. The same on every platform
+struct LanguageRelease {
+    std::string code, name, version, url, sha256;
+    unsigned long long size = 0;
+};
+std::vector<LanguageRelease> parseLanguageReleases(const std::string& output);
+// Where installed language packs go: <user folder>\languages\<code>.txt (the editor scans it next to its own engine/res/strings)
+std::string languagesRoot();
+// A pack in that folder: the file's "#name = " and "#version = " header lines (name is the code, version blank, when a line is missing)
+struct InstalledLanguage {
+    std::string code, name, version;
+};
+std::vector<InstalledLanguage> installedLanguages(const std::string& root = languagesRoot());
 // Where installed tools go: <user folder>\tools\<tool> (where the editor's [Tools] menu and this Manager look)
 std::string toolsRoot();
 // The folder is inside this PC's temp folder (%TEMP%): throwaway and test projects the project list keeps out of the way

@@ -81,6 +81,7 @@ void App::init(const std::string& extraEngine, const std::string& userDir) {
 
 void App::reload() {
     m_catalog.load(m_extraEngine);
+    m_installedLanguages = installedLanguages();
     m_gitFolders.clear();
 }
 
@@ -97,6 +98,7 @@ void App::frame() {
             m_releases = parseReleaseList(m_job.output());
             m_managerRelease = parseManagerRelease(m_job.output());
             m_toolReleases = parseToolReleases(m_job.output());
+            m_languageReleases = parseLanguageReleases(m_job.output());
             writeAvailableToolsFile();
             m_releasesError = m_job.exitCode() != 0 ? m_job.output() : std::string();
         } else {
@@ -280,6 +282,11 @@ void App::finishJob() {
             quitRequested = true;
         else if (ok)
             setStatus(trf("Updated, but the new Manager didn't start: %s", error.c_str()), true);
+    }
+    if (m_jobChangesLanguage) {
+        m_jobChangesLanguage = false;
+        m_installedLanguages = installedLanguages();
+        if (ok) setStatus(tr("Language packs changed. The editor shows them the next time it starts."), false);
     }
     if (!m_jobInstallsTool.empty()) {
         const std::string tool = m_jobInstallsTool;

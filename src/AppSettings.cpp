@@ -114,6 +114,7 @@ void App::generalSettings() {
         ImGui::SameLine();
         ImGui::TextDisabled("%s", tr("The editor and the tools use the same language."));
     }
+    languagePacks();
     ImGui::Spacing();
     ImGui::SeparatorText(tr("New projects"));
     ImGui::AlignTextToFramePadding();
@@ -157,6 +158,57 @@ void App::generalSettings() {
         ImGui::CloseCurrentPopup();
     }
     ImGui::SetItemTooltip("%s", m_shell.commands.shortcutOf("Keyboard Shortcuts").c_str());
+}
+
+// Editor language packs (docs: engine DECISIONS 2026-12-16 "Language packs"): one row per pack in the release index, then the installed ones the
+// index doesn't list. A pack is one file in <user folder>/languages; the editor scans it at start next to its own languages
+void App::languagePacks() {
+    if (m_languageReleases.empty() && m_installedLanguages.empty()) return;
+    ImGui::Spacing();
+    ImGui::SeparatorText(tr("Editor languages"));
+    const bool busy = m_job.running();
+    const auto row = [&](const std::string& code, const std::string& name, const std::string& installed, const LanguageRelease* release) {
+        ImGui::PushID(code.c_str());
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("%s (%s)", name.c_str(), code.c_str());
+        if (!installed.empty()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", installed.c_str());
+        }
+        ImGui::BeginDisabled(busy);
+        const bool have = std::any_of(m_installedLanguages.begin(), m_installedLanguages.end(), [&](const InstalledLanguage& l) { return l.code == code; });
+        const bool newer = release && have && versionLess(installed, release->version);
+        if (release && (!have || newer)) {
+            ImGui::SameLine();
+            if (actionButton(have ? kIconSync : kIconDownload, have ? tr("Update") : tr("Install")) &&
+                m_job.start(trf("Install language %s", code.c_str()),
+                            powershellArgs(installerScript(), {"language", "-Index", releaseIndex(), "-Name", code, "-Root", languagesRoot()}))) {
+                m_jobChangesLanguage = true;
+                m_status.clear();
+                m_jobOutput.clear();
+            }
+        }
+        if (have) {
+            ImGui::SameLine();
+            if (actionButton(kIconRemove, tr("Remove")) &&
+                m_job.start(trf("Remove language %s", code.c_str()),
+                            powershellArgs(installerScript(), {"removelanguage", "-Name", code, "-Root", languagesRoot()}))) {
+                m_jobChangesLanguage = true;
+                m_status.clear();
+                m_jobOutput.clear();
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    };
+    for (const LanguageRelease& r : m_languageReleases) {
+        std::string installed;
+        for (const InstalledLanguage& l : m_installedLanguages)
+            if (l.code == r.code) installed = l.version;
+        row(r.code, r.name, installed, &r);
+    }
+    for (const InstalledLanguage& l : m_installedLanguages)
+        if (std::none_of(m_languageReleases.begin(), m_languageReleases.end(), [&](const LanguageRelease& r) { return r.code == l.code; })) row(l.code, l.name, l.version, nullptr);
 }
 
 // Tools of the release index made for this engine's MINOR and this Manager's protocol, not installed at that version yet (newest per name)

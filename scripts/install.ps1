@@ -8,6 +8,9 @@
 #   install.ps1 removetool -Name <tool> -Root <tools>                      → deletes <Root>\<tool> (refused while it runs); projects are untouched
 #   install.ps1 tool -Index <url|path> -Name <tool> -Root <tools>         → installs or updates <Root>\<tool> (refused while it or the editor runs),
 #                                                                            last line: installed<TAB><folder>
+#   install.ps1 language -Index <url|path> -Name <code> -Root <languages>  → installs or updates <Root>\<code>.txt (an editor language pack, checked against the index's SHA-256),
+#                                                                            last line: installed<TAB><file>
+#   install.ps1 removelanguage -Name <code> -Root <languages>              → deletes <Root>\<code>.txt
 #   install.ps1 self -From <folder> -To <folder>                           → copies the Manager (exe, this script) from a downloaded package
 #                                                                            into To (%LOCALAPPDATA%\MealKit\manager) and makes the shortcuts
 #   install.ps1 shortcuts -To <folder>                                     → Start menu shortcut to <To>\MealKitManager.exe, the desktop one
@@ -32,7 +35,7 @@
 # MEALKIT_SHORTCUT_DIR puts both shortcuts in that folder instead, MEALKIT_UNINSTALL_KEY renames the uninstall entry (tests).
 # The index is engine tools\release_index.ps1's format 1. url may be http(s), file:/// or a plain path (local tests).
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "self", "shortcuts", "check", "setup", "login", "logout", "avatar", "update", "uninstall")][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "language", "removelanguage", "self", "shortcuts", "check", "setup", "login", "logout", "avatar", "update", "uninstall")][string]$Command,
     [string]$Name = "",
     [string]$Index = "",
     [string]$Version = "",
@@ -149,6 +152,15 @@ if ($Command -eq "uninstall") {
     exit 0
 }
 
+if ($Command -eq "removelanguage") {
+    if (-not $Name -or -not $Root) { Fail "removelanguage needs -Name and -Root" }
+    if ($Name -notmatch '^[A-Za-z][A-Za-z0-9_-]*$') { Fail "$Name is not a language code." }
+    $file = Join-Path $Root "$Name.txt"
+    if (-not (Test-Path $file)) { Fail "$file is not an installed language." }
+    Remove-Item -Force $file
+    Write-Output "removed`t$file"
+    exit 0
+}
 if ($Command -eq "removetool") {
     if (-not $Name -or -not $Root) { Fail "removetool needs -Name and -Root" }
     $target = Join-Path $Root $Name
@@ -370,6 +382,23 @@ try {
         Write-Output "installed`t$target"
         exit 0
     }
+    if ($Command -eq "language") {
+        if (-not $Name -or -not $Root) { Fail "language needs -Name and -Root" }
+        if ($Name -notmatch '^[A-Za-z][A-Za-z0-9_-]*$' -or $Name -eq "en") { Fail "$Name is not a language code that can be installed." }
+        $entry = @($data.languages) | Where-Object { $_ -and $_.code -eq $Name } | Select-Object -First 1
+        if (-not $entry) { Fail "Language $Name is not in the release index." }
+        $download = Join-Path $temp "language.txt"
+        Write-Host "[MealKit] Downloading language $Name $($entry.version)"
+        try { Fetch $entry.url $download } catch { Fail "Download failed: $($_.Exception.Message)" }
+        $hash = (Get-FileHash $download -Algorithm SHA256).Hash.ToLower()
+        if ($hash -ne $entry.sha256.ToLower()) { Fail "The download doesn't match the release index (SHA-256 $hash). Nothing was installed." }
+        if ((Get-Content $download -Raw -Encoding UTF8) -notmatch '(?m)^#name\s*=') { Fail "The file has no '#name = ' header: not a language pack." }
+        New-Item -ItemType Directory -Force $Root | Out-Null
+        $target = Join-Path $Root "$Name.txt"
+        Move-Item -Force $download $target # replaces the old pack in one step
+        Write-Output "installed`t$target"
+        exit 0
+    }
     if ($Command -eq "update") {
         if (-not $To) { Fail "update needs -To" }
         if (-not $mgr) { Fail "The release index has no MealKit Manager entry." }
@@ -404,6 +433,9 @@ try {
         if ($mgr -and (PlatformOf $mgr) -eq $platform) { Write-Output ("manager`t{0}`t{1}`t{2}`t{3}`t{4}" -f $mgr.version, $mgr.size, $mgr.url, $mgr.sha256, (PlatformOf $mgr)) }
         foreach ($t in @($data.tools)) {
             if ($t -and (PlatformOf $t) -eq $platform) { Write-Output ("tool`t{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}`t{7}`t{8}`t{9}" -f $t.name, $t.version, $t.size, $t.url, $t.sha256, $t.protocol, (@($t.engines) -join ","), ("" + $t.summary), ("" + $t.icon), (PlatformOf $t)) }
+        }
+        foreach ($l in @($data.languages)) {
+            if ($l -and $l.code) { Write-Output ("language`t{0}`t{1}`t{2}`t{3}`t{4}`t{5}" -f $l.code, $l.name, $l.version, $l.size, $l.url, $l.sha256) }
         }
         foreach ($e in $engines) { if ((PlatformOf $e) -eq $platform) { Write-Output ("engine`t{0}`t{1}`t{2}`t{3}`t{4}" -f $e.version, $e.size, $e.url, $e.sha256, (PlatformOf $e)) } }
         exit 0

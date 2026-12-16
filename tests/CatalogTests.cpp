@@ -145,6 +145,27 @@ void testKeys(const fs::path& root) {
     CHECK(sameDirectory(str(root / "a" / ".." / "keys.txt"), str(root / "keys.txt")));
 }
 
+// Editor language packs: the index lines (a bad code is dropped) and the installed files' header lines
+void testLanguages(const fs::path& root) {
+    const auto list = parseLanguageReleases("language\tja\t\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\t1.0.0\t55\thttps://x/ja.txt\tabc\n"
+                                            "language\t../x\tBad\t1.0.0\t1\thttps://x/b.txt\tabc\n"
+                                            "language\ten\tEnglish\t1.0.0\t1\thttps://x/en.txt\tabc\n"
+                                            "language\tde\t\t2.1.0\t9\thttps://x/de.txt\tdef\n"
+                                            "language\tfr\tFran\xC3\xA7" "ais\t1.0.0\t1\t\tabc\n"
+                                            "tool\ttool\t1.0.0\t1\thttps://x/t.zip\tabc\t3\t0.9\n");
+    CHECK(list.size() == 2 && list[0].code == "ja" && list[0].size == 55 && list[0].url == "https://x/ja.txt" && list[0].sha256 == "abc");
+    CHECK(list[1].code == "de" && list[1].name == "de" && list[1].version == "2.1.0"); // a blank name shows the code
+    const fs::path folder = root / "languages";
+    write(folder / "ja.txt", "#name = \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\n#version = 1.0.0\nOpen\t\xE9\x96\x8B\xE3\x81\x8F\n");
+    write(folder / "de.txt", "# no headers\nOpen\tOeffnen\n");
+    write(folder / "bad name.txt", "#name = x\n");
+    write(folder / "notes.md", "#name = y\n");
+    const auto installed = installedLanguages(str(folder));
+    CHECK(installed.size() == 2 && installed[0].code == "de" && installed[0].name == "de" && installed[0].version.empty());
+    CHECK(installed[1].code == "ja" && installed[1].name == "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E" && installed[1].version == "1.0.0");
+    CHECK(installedLanguages(str(root / "none")).empty());
+}
+
 // Every tr()/trf()/trn() text of the app has its Korean line (mkkit/StringsTest.h)
 void testTranslations() {
     setLanguage("ko");
@@ -595,6 +616,7 @@ int main() {
     fs::remove_all(root, ec);
     testCatalog(root);
     testKeys(root);
+    testLanguages(root);
     testTranslations();
     testReleases();
     testTempFolder(root);

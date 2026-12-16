@@ -28,6 +28,12 @@ std::vector<std::string> engineCandidates(const Project& project) {
     return dirs;
 }
 
+// A language code is a file name in the user folder: letters, digits, "_" and "-", starting with a letter; "en" is the source text
+bool validLanguageCode(const std::string& code) {
+    if (code.empty() || code == "en" || !std::isalpha(static_cast<unsigned char>(code[0]))) return false;
+    return std::all_of(code.begin(), code.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-'; });
+}
+
 } // namespace
 
 namespace {
@@ -96,6 +102,51 @@ std::vector<ToolRelease> parseToolReleases(const std::string& output) {
         if (t.platform != kPlatform) continue;
         out.push_back(std::move(t));
     }
+    return out;
+}
+
+std::vector<LanguageRelease> parseLanguageReleases(const std::string& output) {
+    std::vector<LanguageRelease> out;
+    for (const std::string& line : lines(output)) {
+        const std::vector<std::string> f = splitTabs(line);
+        if (f.size() < 7 || f[0] != "language" || f[1].empty() || f[3].empty() || f[5].empty() || f[6].empty()) continue;
+        if (!validLanguageCode(f[1])) continue;
+        out.push_back({f[1], f[2].empty() ? f[1] : f[2], f[3], f[5], f[6], std::strtoull(f[4].c_str(), nullptr, 10)});
+    }
+    return out;
+}
+
+std::string languagesRoot() { return joinPath(userDirectory(), "languages"); }
+
+std::vector<InstalledLanguage> installedLanguages(const std::string& root) {
+    std::vector<InstalledLanguage> out;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(mkcontract::pathOf(root), ec)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".txt") continue;
+        InstalledLanguage l;
+        l.code = mkcontract::utf8Of(entry.path().stem());
+        if (!validLanguageCode(l.code)) continue;
+        l.name = l.code;
+        std::string text;
+        if (mkcontract::readFile(mkcontract::utf8Of(entry.path()), text)) {
+            for (const std::string& line : lines(text)) {
+                const auto header = [&](const char* key, std::string& into) {
+                    const std::string prefix = std::string("#") + key;
+                    if (line.compare(0, prefix.size(), prefix) != 0) return;
+                    size_t at = prefix.size();
+                    while (at < line.size() && (line[at] == ' ' || line[at] == '\t')) ++at;
+                    if (at >= line.size() || line[at] != '=') return;
+                    ++at;
+                    while (at < line.size() && (line[at] == ' ' || line[at] == '\t')) ++at;
+                    if (into.empty() || into == l.code) into = line.substr(at);
+                };
+                header("name", l.name);
+                header("version", l.version);
+            }
+        }
+        out.push_back(std::move(l));
+    }
+    std::sort(out.begin(), out.end(), [](const InstalledLanguage& a, const InstalledLanguage& b) { return a.code < b.code; });
     return out;
 }
 

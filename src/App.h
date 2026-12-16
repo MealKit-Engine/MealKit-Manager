@@ -141,6 +141,7 @@ private:
     void writeAvailableToolsFile();
     void openWithMenu(const Project& p, bool busy);
     std::vector<std::string> m_toolQueue; // tools waiting to install ([Update All])
+    bool m_jobChangesLanguage = false;    // the running job installs or removes an editor language pack
     std::string m_jobInstallsTool;        // the running job installs this tool
     std::string m_openAfterInstall, m_openAfterInstallProject;
     std::string m_confirmUninstall;
@@ -163,6 +164,7 @@ private:
     void projectTile(const Project& p, float size);
     void reload();
     void finishJob();
+    void languagePacks(); // [Settings] > General: editor language packs to install, update and remove
     void drawWindow();
     void projectsTab();
     void enginesTab();
@@ -204,6 +206,8 @@ private:
     bool m_jobListsReleases = false;
     bool m_jobInstallsEngine = false;
     Release m_managerRelease; // the index's Manager entry (update check)
+    std::vector<LanguageRelease> m_languageReleases;   // the index's editor language packs ([Settings] > General)
+    std::vector<InstalledLanguage> m_installedLanguages; // <user folder>/languages, read at start and after each change
     std::vector<ToolRelease> m_toolReleases; // the index's tools ([Tools] tab)
     bool m_jobUpdatesManager = false;
 
