@@ -567,6 +567,7 @@ InstalledMod readInstalledMod(const std::string& pak, const std::vector<std::str
     if (m.id.empty()) m.id = mkcontract::utf8Of(mkcontract::pathOf(pak).stem());
     m.version = get("version");
     m.title = get("title");
+    m.needs = get("needs");
     m.order = std::atoi(get("order").c_str());
     m.disabled = std::find(disabled.begin(), disabled.end(), m.id) != disabled.end();
     return m;
@@ -664,6 +665,64 @@ bool setModDisabled(const std::string& modsFolder, const std::string& id, bool d
     if (!disabled && !present) return true;
     if (!mkcontract::writeFile(file, out)) return error = "cannot write " + file, false;
     return true;
+}
+
+namespace {
+// Dotted numbers ("1.10.2") compared part by part; false when either isn't dotted numbers (then the Manager doesn't judge)
+bool dotted(const std::string& v, std::vector<long>& out) {
+    out.clear();
+    size_t at = 0;
+    while (at <= v.size()) {
+        size_t dot = v.find('.', at);
+        if (dot == std::string::npos) dot = v.size();
+        const std::string part = v.substr(at, dot - at);
+        if (part.empty() || !std::all_of(part.begin(), part.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) return false;
+        out.push_back(std::atol(part.c_str()));
+        at = dot + 1;
+    }
+    return !out.empty();
+}
+// have < need
+bool olderThan(const std::string& have, const std::string& need) {
+    std::vector<long> a, b;
+    if (!dotted(have, a) || !dotted(need, b)) return false;
+    for (size_t i = 0; i < std::max(a.size(), b.size()); ++i) {
+        const long x = i < a.size() ? a[i] : 0, y = i < b.size() ? b[i] : 0;
+        if (x != y) return x < y;
+    }
+    return false;
+}
+} // namespace
+
+std::vector<ModNeedProblem> modNeedProblems(const std::vector<InstalledMod>& mods) {
+    std::vector<ModNeedProblem> out;
+    for (const InstalledMod& m : mods) {
+        if (m.disabled || m.needs.empty()) continue;
+        for (size_t at = 0; at <= m.needs.size();) {
+            size_t comma = m.needs.find(',', at);
+            if (comma == std::string::npos) comma = m.needs.size();
+            const std::string item = trimmed(m.needs.substr(at, comma - at));
+            at = comma + 1;
+            if (item.empty()) continue;
+            const size_t ge = item.find(">=");
+            const std::string id = trimmed(item.substr(0, ge)), minVersion = ge == std::string::npos ? std::string() : trimmed(item.substr(ge + 2));
+            for (const InstalledMod& other : mods) {
+                if (other.id != id) continue;
+                if (other.disabled) out.push_back({m.id, id, {}, {}, true});
+                else if (!minVersion.empty() && olderThan(other.version, minVersion)) out.push_back({m.id, id, minVersion, other.version, false});
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+std::string modCookTool(const Engine& engine) {
+    for (const char* config : {"Release", "Editor", "Profile", "Debug"}) {
+        const std::string exe = joinPath(joinPath(joinPath(joinPath(joinPath(engine.directory, "build"), kBuildOs), config), "bin"), std::string("mealkit_modcook") + kExeSuffix);
+        if (mkcontract::pathExists(exe)) return exe;
+    }
+    return {};
 }
 
 } // namespace mkmanager

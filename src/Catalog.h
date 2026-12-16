@@ -118,7 +118,19 @@ struct InstalledMod {
     std::string file;     // the .pak
     int order = 0;
     bool disabled = false; // its id is in disabled.txt
+    std::string needs;     // the manifest's needs line as written ("base-mod, ui-pack >= 1.2"), blank if none
 };
+// What the installed mods say about each other's "needs": a needed mod that is switched off, or older than asked for. A mod not found among the installed
+// ones may be a game pack the Manager can't see, so that is no problem. A mod that is itself off has none. The game decides at start; this is the early warning
+struct ModNeedProblem {
+    std::string mod, need;
+    std::string minVersion, installed; // set when the need is too old
+    bool off = false;                  // the needed mod is switched off
+};
+std::vector<ModNeedProblem> modNeedProblems(const std::vector<InstalledMod>& mods);
+// The engine's model cook tool for mod folders (mealkit_modcook, built with the engine's development builds): build/<os>/<config>/bin/mealkit_modcook, blank if
+// the engine has none built
+std::string modCookTool(const Engine& engine);
 // Where games keep their user data: %LOCALAPPDATA%, $XDG_DATA_HOME or ~/.local/share, ~/Library/Application Support (the engine's userDataDirectory)
 std::string gameDataRoot();
 // <root>/<game name>/mods (the folder is not created here)

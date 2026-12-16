@@ -429,7 +429,7 @@ int main(int argc, char** argv) {
     int historyLimit = 200;
     std::string shareFolder, shareTitle, shareDialogFolder;
     bool shareBack = false;
-    std::string loginCodeFile, installVersion, installTool, askEngine, getAddress, syncFolder, syncDialog;
+    std::string loginCodeFile, installVersion, installTool, askEngine, modsDialog, getAddress, syncFolder, syncDialog;
     std::map<std::string, bool> syncChoices;
     bool syncAbort = false;
     for (int i = 1; i < argc; ++i) {
@@ -478,6 +478,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--login-code-file") == 0 && i + 1 < argc) loginCodeFile = argv[++i];
         else if (std::strcmp(argv[i], "--login-dialog") == 0) loginDialog = true;
         else if (std::strcmp(argv[i], "--ask-engine") == 0 && i + 1 < argc) askEngine = argv[++i];
+        else if (std::strcmp(argv[i], "--mods-dialog") == 0 && i + 1 < argc) modsDialog = argv[++i];
         else if (std::strcmp(argv[i], "--no-launch") == 0) noLaunch = true;
         else if (std::strcmp(argv[i], "--uninstall") == 0) uninstall = true;
         else if (std::strcmp(argv[i], "--yes") == 0) assumeYes = true;
@@ -548,6 +549,7 @@ int main(int argc, char** argv) {
         if (!historyDialogFolder.empty()) app.showHistory(historyDialogFolder);
         if (!shareDialogFolder.empty()) app.showShare(shareDialogFolder);
         if (!askEngine.empty()) app.showEngineInstall(askEngine);
+        if (!modsDialog.empty()) app.showMods(modsDialog);
         if (!syncDialog.empty()) {
             std::vector<std::string> files;
             for (size_t from = 0; from <= syncDialog.size();) {

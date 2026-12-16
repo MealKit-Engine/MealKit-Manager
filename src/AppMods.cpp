@@ -20,6 +20,8 @@ void App::openMods(const Project& project) {
     m_modsFolder = modsFolderOf(project.name);
     m_mods = installedMods(m_modsFolder);
     m_modConfirmRemove.clear();
+    const Engine* engine = m_catalog.engineFor(project);
+    m_modCookTool = engine ? modCookTool(*engine) : std::string();
 }
 
 // Asks for a .pak; the answer comes back on another thread and modsDialog takes it
@@ -33,6 +35,14 @@ void App::pickMod() {
 }
 
 void App::modsDialog() {
+    if (!m_askMods.empty()) {
+        for (const Project& p : m_catalog.projects())
+            if (sameDirectory(p.directory, m_askMods)) {
+                openMods(p);
+                break;
+            }
+        m_askMods.clear();
+    }
     if (m_modsProject.empty()) return;
     if (!ImGui::IsPopupOpen("##mods")) ImGui::OpenPopup("##mods");
     std::string picked;
@@ -70,15 +80,25 @@ void App::modsDialog() {
         ImGui::SameLine();
         ImGui::TextUnformatted((m.title.empty() ? m.id : m.title).c_str());
         ImGui::SameLine();
-        ImGui::TextDisabled("%s%s%s  %s", m.id.c_str(), m.version.empty() ? "" : " ", m.version.c_str(), trf("Order %d", m.order).c_str());
+        const std::string idText = m.title.empty() ? std::string() : m.id; // the id is already the name when there is no title
+        ImGui::TextDisabled("%s%s%s  %s", idText.c_str(), idText.empty() || m.version.empty() ? "" : " ", m.version.c_str(), trf("Order %d", m.order).c_str());
         ImGui::SameLine(0.0f, 16.0f * dpi);
         if (m_modConfirmRemove == m.id) {
             if (actionButton(kIconRemove, tr("Delete? Press again"))) removed = m.id;
         } else if (iconButton(kIconRemove, tr("Delete"), true)) {
             m_modConfirmRemove = m.id;
         }
+        if (!m.needs.empty()) {
+            ImGui::Indent(24.0f * dpi);
+            ImGui::TextDisabled("%s", trf("Needs: %s", m.needs.c_str()).c_str());
+            ImGui::Unindent(24.0f * dpi);
+        }
         ImGui::PopID();
     }
+    for (const ModNeedProblem& p : modNeedProblems(m_mods))
+        ImGui::TextColored(theme::warning(), "%s",
+                           (p.off ? trf("%s needs %s, which is switched off", p.mod.c_str(), p.need.c_str())
+                                  : trf("%s needs %s %s or newer (installed: %s)", p.mod.c_str(), p.need.c_str(), p.minVersion.c_str(), p.installed.c_str())).c_str());
     std::string error;
     if (!toggled.empty()) {
         if (!setModDisabled(m_modsFolder, toggled, toggledOff, error)) setStatus(trf("Cannot change the mod: %s", error.c_str()), true);
@@ -94,6 +114,13 @@ void App::modsDialog() {
     ImGui::Separator();
     ImGui::Spacing();
     if (actionButton(kIconAdd, tr("Install Mod..."), true)) pickMod();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(m_modCookTool.empty() || m_job.running());
+    if (actionButton(kIconBuild, tr("Prepare Models..."), false,
+                     m_modCookTool.empty() ? tr("mealkit_modcook was not found in this project's engine build. Build the engine first.")
+                                           : tr("Convert the models, cameras and HDR images of a mod folder with the engine's mealkit_modcook, so the game can pack them.")))
+        pickFolder(7, m_modsProject);
+    ImGui::EndDisabled();
     ImGui::SameLine();
     if (!m_modsFolder.empty() && actionButton(kIconFolderOpen, tr("Show Folder"))) {
         std::error_code ec;

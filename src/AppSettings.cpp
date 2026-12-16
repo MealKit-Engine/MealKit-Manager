@@ -391,6 +391,11 @@ void App::takePickedFolder() {
         if (sameDirectory(to, m_pickProject)) return;
         m_confirmMoveFor = m_pickProject;
         m_confirmMoveTo = to;
+    } else if (purpose == 7) { // [Mods...] > [Prepare Models...]: the mod folder to cook
+        if (m_modCookTool.empty() || !m_job.start(trf("Prepare models in %s", picked.c_str()), {m_modCookTool, picked})) return;
+        m_jobOutput.clear();
+        setStatus(trf("Preparing models in %s...", picked.c_str()), false);
+        return;
     } else if (purpose == 6) { // where [Get Game] puts the game
         std::snprintf(m_getLocation, sizeof(m_getLocation), "%s", picked.c_str());
     } else {

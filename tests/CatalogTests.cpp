@@ -205,6 +205,24 @@ void testMods(const fs::path& root) {
     CHECK(installedMods(folder).size() == 1 && !fs::exists(root / "data" / "coop" / "mods" / "plain.pak.info"));
     CHECK(mkcontract::readFile(folder + "/disabled.txt", text) && text.find("plain") == std::string::npos);
     CHECK(!removeMod(folder, "plain", error));
+    CHECK(installMod(str(src / "plain.pak"), folder, m, error)); // back, for the needs checks below
+    // needs: the manifest line is kept, and the installed mods are checked against each other (off, too old); an id not found may be a game pack
+    write(src / "ui.pak", std::string("MKPAK\0\0\0", 8) + "u");
+    write(src / "ui.pak.info", "id = ui\nversion = 1.0\nneeds = pirate >= 1.5, dlc-pack, plain\n");
+    CHECK(installMod(str(src / "ui.pak"), folder, m, error) && m.needs == "pirate >= 1.5, dlc-pack, plain");
+    CHECK(setModDisabled(folder, "plain", true, error));
+    list = installedMods(folder);
+    const auto problems = modNeedProblems(list);
+    CHECK(problems.size() == 2 && problems[0].mod == "ui" && problems[0].need == "pirate" && problems[0].minVersion == "1.5" && problems[0].installed == "1.1" && !problems[0].off);
+    CHECK(problems[1].mod == "ui" && problems[1].need == "plain" && problems[1].off);
+    CHECK(setModDisabled(folder, "ui", true, error) && modNeedProblems(installedMods(folder)).empty()); // a mod that is off has none
+
+    // The engine's cook tool: found in a build folder, blank when none is built
+    Engine engine;
+    engine.directory = str(root / "eng");
+    CHECK(modCookTool(engine).empty());
+    write(root / "eng" / "build" / kBuildOs / "Editor" / "bin" / (std::string("mealkit_modcook") + kExeSuffix), "x");
+    CHECK(modCookTool(engine).find("Editor") != std::string::npos);
 }
 
 // Every tr()/trf()/trn() text of the app has its Korean line (mkkit/StringsTest.h)

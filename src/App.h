@@ -85,6 +85,7 @@ public:
         m_syncChoice.assign(files.size(), 0);
         m_openSyncDialog = true;
     }
+    void showMods(const std::string& project) { m_askMods = project; } // --mods-dialog <project folder>: the Mods dialog (screen check)
     void showEngineInstall(const std::string& version) { m_askEngine = version; } // --ask-engine <version>: the install dialog (screen check)
 
 private:
@@ -127,6 +128,8 @@ private:
     std::vector<InstalledMod> m_mods;
     std::string m_pickedMod;            // the picked .pak ("\x01" while the dialog is open)
     std::string m_modConfirmRemove;     // the id whose [Delete] was pressed once
+    std::string m_askMods;
+    std::string m_modCookTool;          // the project's engine's mealkit_modcook (blank: not built)
     void openMods(const Project& project);
     void modsDialog();
     void pickMod();
