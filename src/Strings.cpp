@@ -170,6 +170,7 @@ constexpr mkkit::Translation kKorean[] = {
     {"Game screens and menus: layout, styles and widgets", "게임 화면과 메뉴: 레이아웃, 스타일, 위젯"},
     {"Scenes, materials, lighting and terrain", "씬, 머티리얼, 조명, 지형"},
     {"Bug reports, crashes and replays in one list; runs scenario tests", "버그 리포트, 크래시, 리플레이를 한 목록에서 보고 시나리오 테스트를 돌려요"},
+    {"Particle effects, with a preview that runs the game's own particles", "파티클 이펙트를 게임과 같은 파티클 미리보기로 만들어요"},
     {"Installed", "설치됨"},
     {"%s installed", "%s 설치됨"},
     {"Not installed", "설치 안 됨"},

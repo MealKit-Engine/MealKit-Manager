@@ -1,7 +1,8 @@
-"""Regenerate src/ToolIcons.h: the 128 px PNG of each suite tool's app icon, for the Tools page.
+"""Regenerate src/ToolIcons.h (the 128 px PNG of each suite tool's app icon, for the Tools page) and src/ManagerLogo.h (the
+Manager's own res/MealKitManager.png: top bar logo and Linux window icon).
 
     python tools/make_tool_icons.py            -> reads <workspace>/<Tool>/tool/res/<Tool>.ico, writes src/ToolIcons.h
-    python tools/make_tool_icons.py --check    -> exit 1 if src/ToolIcons.h differs from the .ico files
+    python tools/make_tool_icons.py --check    -> exit 1 if either header differs from the icon files
 
 Run it after the engine's tools/make_suite_icons.py changes the tool icons. The workspace is the folder that holds
 this repo and the tool repos side by side.
@@ -11,12 +12,14 @@ import os
 import struct
 import sys
 
-TOOLS = ["MkAudio", "MkUI", "MkRender", "MkQA"]  # Tools page order (App.cpp)
+TOOLS = ["MkAudio", "MkUI", "MkRender", "MkQA", "MkFx"]  # Tools page order (App.cpp)
 SIZE = 128
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKSPACE = os.path.dirname(HERE)
 HEADER = os.path.join(HERE, "src", "ToolIcons.h")
+LOGO_HEADER = os.path.join(HERE, "src", "ManagerLogo.h")
+LOGO_PNG = os.path.join(HERE, "res", "MealKitManager.png")
 
 
 def png_from_ico(path, size):
@@ -56,21 +59,46 @@ def header():
     return "\n".join(out) + "\n"
 
 
+def logo_header():
+    png = open(LOGO_PNG, "rb").read()
+    out = [
+        "#pragma once",
+        "",
+        "// The MealKit Manager's own logo (128 px PNG) for the top bar and the Linux window icon. Copied from res/MealKitManager.png",
+        "// (the file the Linux .desktop entry uses; written by the engine's tools/make_suite_icons.py) by tools/make_tool_icons.py;",
+        "// the engine logo in Logo.h stays the default project icon.",
+        "#include <cstddef>",
+        "",
+        "namespace mkmanager {",
+        "",
+        "inline constexpr unsigned char kManagerLogoPng[] = {",
+    ]
+    for i in range(0, len(png), 20):
+        out.append("    " + " ".join(f"0x{b:02X}," for b in png[i:i + 20]))
+    out += ["};", "", "} // namespace mkmanager"]
+    return "\n".join(out) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true", help="only report whether src/ToolIcons.h is current")
+    parser.add_argument("--check", action="store_true", help="only report whether the headers are current")
     args = parser.parse_args()
-    text = header()
-    current = open(HEADER, encoding="utf-8", newline="").read() if os.path.exists(HEADER) else ""
-    if args.check:
-        print("ToolIcons.h is current" if text == current else "ToolIcons.h is out of date: run tools/make_tool_icons.py")
-        sys.exit(0 if text == current else 1)
-    if text == current:
-        print("unchanged", HEADER)
-        return
-    with open(HEADER, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-    print("wrote", HEADER)
+    stale = []
+    for path, text in ((HEADER, header()), (LOGO_HEADER, logo_header())):
+        current = open(path, encoding="utf-8", newline="").read() if os.path.exists(path) else ""
+        name = os.path.basename(path)
+        if text == current:
+            print(f"{name} is current" if args.check else f"unchanged {path}")
+            continue
+        stale.append(name)
+        if args.check:
+            print(f"{name} is out of date: run tools/make_tool_icons.py")
+            continue
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        print("wrote", path)
+    if args.check and stale:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

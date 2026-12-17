@@ -18,6 +18,7 @@ const SuiteTool kSuiteTools[] = {
     {"MkUI", "Game screens and menus: layout, styles and widgets", ".ui", kIconMkUI, sizeof(kIconMkUI)},
     {"MkRender", "Scenes, materials, lighting and terrain", ".scene .gltf .glb", kIconMkRender, sizeof(kIconMkRender)},
     {"MkQA", "Bug reports, crashes and replays in one list; runs scenario tests", ".rec", kIconMkQA, sizeof(kIconMkQA)},
+    {"MkFx", "Particle effects, with a preview that runs the game's own particles", ".fx", kIconMkFx, sizeof(kIconMkFx)},
 };
 
 // Glyph for a tool's tile, by the words in its name (Fluent UI System Icons)
@@ -28,13 +29,14 @@ const char* toolGlyph(const std::string& name) {
     if (lower.find("ui") != std::string::npos) return "\xEF\x8D\x99";     // desktop TVMonitor
     if (lower.find("render") != std::string::npos) return "\xEF\x8B\xB5"; // color Color
     if (lower.find("qa") != std::string::npos) return "\xEF\x9C\xA4";     // stethoscope Diagnostic
+    if (lower.find("fx") != std::string::npos) return "\xEE\xAC\xB3";     // sparkle (editor icon::kEffect)
     return "\xEE\xBA\x87";                                               // wrench_screwdriver DeveloperTools
 }
 // A manifest icon keyword ("audio", "ui", "render", ...) as a glyph; unknown words fall back to the name
 const char* withKeyword(const std::string& keyword, const std::string& name) {
     static const std::pair<const char*, const char*> glyphs[] = {{"audio", "\xEE\xAD\x82"}, {"ui", "\xEF\x8D\x99"}, {"render", "\xEF\x8B\xB5"},
                                                                   {"qa", "\xEF\x9C\xA4"},    {"test", "\xEF\x9C\xA4"}, {"data", "\xEF\x9D\x9D"},
-                                                                  {"map", "\xEF\x93\xB8"},   {"scene", "\xEF\x9E\xAE"}};
+                                                                  {"map", "\xEF\x93\xB8"},   {"scene", "\xEF\x9E\xAE"}, {"effects", "\xEE\xAC\xB3"}};
     for (const auto& [k, g] : glyphs)
         if (keyword == k) return g;
     return toolGlyph(name);

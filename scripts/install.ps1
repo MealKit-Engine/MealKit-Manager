@@ -5,8 +5,10 @@
 #                                                                            last line: installed<TAB><folder>
 #                                                                            also tool<TAB>name<TAB>version<TAB>size<TAB>url<TAB>sha256<TAB>protocol<TAB>engines,
 #                                                                            manager<TAB>version<TAB>size<TAB>url<TAB>sha256
-#   install.ps1 removetool -Name <tool> -Root <tools>                      → deletes <Root>\<tool> (refused while it runs); projects are untouched
-#   install.ps1 tool -Index <url|path> -Name <tool> -Root <tools>         → installs or updates <Root>\<tool> (refused while it or the editor runs),
+#   install.ps1 removetool -Name <tool> -Root <tools>                      → deletes <Root>\<tool> (refused while it runs) and, on Linux, its
+#                                                                            hidden .desktop entry; projects are untouched
+#   install.ps1 tool -Index <url|path> -Name <tool> -Root <tools>         → installs or updates <Root>\<tool> (refused while it or the editor runs;
+#                                                                            Linux: a hidden .desktop entry for the dock icon),
 #                                                                            last line: installed<TAB><folder>
 #   install.ps1 language -Index <url|path> -Name <code> -Root <languages>  → installs or updates <Root>\<code>.txt (an editor language pack, checked against the index's SHA-256),
 #                                                                            last line: installed<TAB><file>
@@ -96,6 +98,30 @@ function Make-Shortcut([string]$folder, [string]$exe) {
     $shortcut.Save()
     Write-Output "shortcut`t$link"
 }
+# Linux: a hidden .desktop entry per installed tool (NoDisplay: only the Manager is in the application menu, DECISIONS "How
+# the Manager installs"), so the dock and the window switcher show the tool's icon: StartupWMClass is the exe name, which SDL
+# uses as the X11 class and Wayland app_id, and Icon= the <tool>.png installed beside it (engine docs/TOOL_DESIGN.md section 5)
+function Tool-Entry-Path([string]$name) { return Join-Path (Applications-Folder) ("mealkit-" + $name.ToLower() + ".desktop") }
+function Write-Tool-Entry([string]$name, [string]$folder) {
+    if (-not $onLinux) { return }
+    $manifest = Join-Path $folder "mealkit-tool.txt"
+    $exe = $name; $summary = ""
+    foreach ($line in [IO.File]::ReadAllLines($manifest)) {
+        if ($line -match '^exe\s+(.+)$') { $exe = $Matches[1].Trim() }
+        elseif ($line -match '^summary\s+(.+)$') { $summary = $Matches[1].Trim() }
+    }
+    $icon = Join-Path $folder "$name.png"
+    $text = "[Desktop Entry]`nType=Application`nName=$name`n" + $(if ($summary) { "Comment=$summary`n" } else { "" }) +
+            "Exec=`"$(Join-Path $folder $exe)`"`nPath=$folder`n" + $(if (Test-Path $icon) { "Icon=$icon`n" } else { "" }) +
+            "Terminal=false`nNoDisplay=true`nCategories=Development;`nStartupWMClass=$exe`n"
+    New-Item -ItemType Directory -Force (Applications-Folder) | Out-Null
+    [IO.File]::WriteAllText((Tool-Entry-Path $name), $text, (New-Object Text.UTF8Encoding $false))
+}
+function Remove-Tool-Entry([string]$name) {
+    if (-not $onLinux) { return }
+    $path = Tool-Entry-Path $name
+    if (Test-Path $path) { Remove-Item -LiteralPath $path -Force }
+}
 function Shortcut-Folders {
     if ($onLinux) { return @((Applications-Folder)) }
     if ($env:MEALKIT_SHORTCUT_DIR) { return @($env:MEALKIT_SHORTCUT_DIR) }
@@ -171,6 +197,7 @@ if ($Command -eq "removetool") {
     if ($running.Count) { Fail ("Close {0} first: it is running." -f $Name) }
     try { Remove-Item -LiteralPath $target -Recurse -Force }
     catch { Fail "Could not remove ${target}: $($_.Exception.Message)" }
+    Remove-Tool-Entry $Name
     Write-Output "removed`t$target"
     exit 0
 }
@@ -379,6 +406,7 @@ try {
         try { Rename-Item $staging $Name }
         catch { if (Test-Path $old) { Rename-Item $old $Name }; Fail "Could not put $Name in place: $($_.Exception.Message)" }
         if (Test-Path $old) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
+        try { Write-Tool-Entry $Name $target } catch { Write-Host "[MealKit] No .desktop entry for ${Name}: $($_.Exception.Message)" }
         Write-Output "installed`t$target"
         exit 0
     }

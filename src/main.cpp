@@ -15,6 +15,7 @@
 #include "History.h"
 #include "Share.h"
 #include "Lfs.h"
+#include "ManagerLogo.h"
 #include "Theme.h"
 #include "Strings.h"
 #include "SyncGlue.h"
@@ -570,5 +571,6 @@ int main(int argc, char** argv) {
         if (!automated) savePlacement(app.window, normal);
     };
     // One window: there is no layout to save
-    return mkkit::runSdlApp({.title = "MealKit Manager", .width = 1100, .height = 680, .screen = mkkit::Screen::Occasional}, common, hooks);
+    return mkkit::runSdlApp({.title = "MealKit Manager", .width = 1100, .height = 680, .screen = mkkit::Screen::Occasional,
+                             .iconPng = mkmanager::kManagerLogoPng, .iconPngSize = sizeof(mkmanager::kManagerLogoPng)}, common, hooks);
 }
