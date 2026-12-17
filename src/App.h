@@ -60,6 +60,7 @@ public:
     SDL_Renderer* renderer = nullptr; // project icons are textures on it
     ~App();
     bool quitRequested = false; // after an update started the new Manager
+    bool syncDesktopEntries = false; // true in interactive desktop runs: keeps Linux .desktop entries up to date
 
     void init(const std::string& extraEngine, const std::string& userDir);
     mkkit::Shell& shell() { return m_shell; } // command line --command, --palette

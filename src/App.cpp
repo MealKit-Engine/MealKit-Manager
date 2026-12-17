@@ -1,5 +1,6 @@
 // Manager window: commands, frame, header, project rename/move, Projects page.
 #include "AppShared.h"
+#include "DesktopEntries.h"
 #include "ImageFile.h"
 #include "Logo.h"
 #include "ManagerLogo.h"
@@ -83,6 +84,13 @@ void App::reload() {
     m_catalog.load(m_extraEngine);
     m_installedLanguages = installedLanguages();
     m_gitFolders.clear();
+    if (syncDesktopEntries && syncLinuxDesktopEntries(m_catalog, currentExecutablePath())) {
+        const std::string appsDir = desktopApplicationsFolder();
+        if (!appsDir.empty()) {
+            std::string error;
+            launchDetached({"update-desktop-database", appsDir}, error);
+        }
+    }
 }
 
 void App::frame() {

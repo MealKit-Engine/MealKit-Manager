@@ -4,7 +4,7 @@
 #   cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/linux && ctest --test-dir build/linux   (build/<os>: windows, linux, macos)
 #   cmake --install build --prefix "%LOCALAPPDATA%\MealKit\manager"   (the editor launches this when opened without a project)
 cmake_minimum_required(VERSION 3.25)
-project(MealKitManager VERSION 0.6.1 LANGUAGES C CXX)
+project(MealKitManager VERSION 0.6.2 LANGUAGES C CXX)
 
 # SDL3 (static, without tests/examples)
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
@@ -32,7 +32,7 @@ set(MKKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mkkit" CACHE PATH "MkKit 
 add_subdirectory(${MKKIT_DIR} ${CMAKE_CURRENT_BINARY_DIR}/mkkit)
 
 # Data layer (no window, used by tests)
-add_library(mkmanager_core STATIC src/Catalog.h src/Catalog.cpp src/Strings.h src/Strings.cpp src/Sync.h src/Sync.cpp src/Lfs.h src/Lfs.cpp src/History.h src/History.cpp src/Share.h src/Share.cpp)
+add_library(mkmanager_core STATIC src/Catalog.h src/Catalog.cpp src/DesktopEntries.h src/DesktopEntries.cpp src/Strings.h src/Strings.cpp src/Sync.h src/Sync.cpp src/Lfs.h src/Lfs.cpp src/History.h src/History.cpp src/Share.h src/Share.cpp)
 target_include_directories(mkmanager_core PUBLIC src)
 target_link_libraries(mkmanager_core PUBLIC mkcontract mkkit_strings)
 target_compile_features(mkmanager_core PUBLIC cxx_std_20)
@@ -82,9 +82,12 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/pretendard/Pretendard-Regular.ttf
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/pretendard/Pretendard-SemiBold.ttf DESTINATION .)
 # Engine installer the [Engines] tab runs (beside the exe in the build too, so build\<os>\bin works the same)
-configure_file(scripts/install.ps1 ${CMAKE_BINARY_DIR}/bin/install.ps1 COPYONLY)
+add_custom_command(TARGET MealKitManager POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripts/install.ps1 $<TARGET_FILE_DIR:MealKitManager>)
 install(FILES scripts/install.ps1 DESTINATION .)
 if(UNIX AND NOT APPLE)
+    add_custom_command(TARGET MealKitManager POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/res/MealKitManager.png $<TARGET_FILE_DIR:MealKitManager>)
     install(FILES res/MealKitManager.png DESTINATION .) # Icon= of the .desktop entry (install.ps1 shortcuts)
 endif()
 

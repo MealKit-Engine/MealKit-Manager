@@ -1,4 +1,4 @@
-# MealKit Manager's installer for engines from the suite release index (engine ROADMAP R2, docs/DECISIONS.md "How the Manager installs").
+﻿# MealKit Manager's installer for engines from the suite release index (engine ROADMAP R2, docs/DECISIONS.md "How the Manager installs").
 # Lives beside MealKitManager.exe (MealKitManager on Linux) (cmake --install). Runs without the engine: there may be none installed yet.
 #   install.ps1 list   -Index <url|path>                                   → one line per engine: engine<TAB>version<TAB>size<TAB>url<TAB>sha256
 #   install.ps1 engine -Index <url|path> -Version <x.y.z> -Root <engines>  → downloads, checks the SHA-256, extracts to <Root>\<version>,
@@ -6,9 +6,9 @@
 #                                                                            also tool<TAB>name<TAB>version<TAB>size<TAB>url<TAB>sha256<TAB>protocol<TAB>engines,
 #                                                                            manager<TAB>version<TAB>size<TAB>url<TAB>sha256
 #   install.ps1 removetool -Name <tool> -Root <tools>                      → deletes <Root>\<tool> (refused while it runs) and, on Linux, its
-#                                                                            hidden .desktop entry; projects are untouched
+#                                                                            .desktop entry; projects are untouched
 #   install.ps1 tool -Index <url|path> -Name <tool> -Root <tools>         → installs or updates <Root>\<tool> (refused while it or the editor runs;
-#                                                                            Linux: a hidden .desktop entry for the dock icon),
+#                                                                            Linux: a .desktop entry for app search and the dock icon),
 #                                                                            last line: installed<TAB><folder>
 #   install.ps1 language -Index <url|path> -Name <code> -Root <languages>  → installs or updates <Root>\<code>.txt (an editor language pack, checked against the index's SHA-256),
 #                                                                            last line: installed<TAB><file>
@@ -78,12 +78,19 @@ function Applications-Folder {
     $data = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME ".local/share" }
     return Join-Path $data "applications"
 }
+function Refresh-Desktop-Database {
+    if (-not $onLinux) { return }
+    if (Get-Command update-desktop-database -ErrorAction SilentlyContinue) {
+        try { & update-desktop-database (Applications-Folder) 2>$null } catch {}
+    }
+}
 function Make-Shortcut([string]$folder, [string]$exe) {
     if ($onLinux) {
         New-Item -ItemType Directory -Force $folder | Out-Null
         $link = Join-Path $folder "mealkit-manager.desktop"
         $text = "[Desktop Entry]`nType=Application`nName=MealKit Manager`nComment=Install MealKit engines and tools, open projects`nExec=`"$exe`"`nPath=$(Split-Path $exe -Parent)`nIcon=$(Join-Path (Split-Path $exe -Parent) "MealKitManager.png")`nTerminal=false`nCategories=Development;`nStartupNotify=true`nStartupWMClass=MealKitManager`n" # StartupWMClass: SDL uses the exe name as the Wayland app_id and X11 class; GNOME matches it for the dock icon
         [IO.File]::WriteAllText($link, $text, (New-Object Text.UTF8Encoding $false))
+        Refresh-Desktop-Database
         Write-Output "shortcut`t$link"
         return
     }
@@ -98,9 +105,8 @@ function Make-Shortcut([string]$folder, [string]$exe) {
     $shortcut.Save()
     Write-Output "shortcut`t$link"
 }
-# Linux: a hidden .desktop entry per installed tool (NoDisplay: only the Manager is in the application menu, DECISIONS "How
-# the Manager installs"), so the dock and the window switcher show the tool's icon: StartupWMClass is the exe name, which SDL
-# uses as the X11 class and Wayland app_id, and Icon= the <tool>.png installed beside it (engine docs/TOOL_DESIGN.md section 5)
+# Linux: a .desktop entry per installed tool so Super search, the dock, and the window switcher find the tool and show its icon.
+# StartupWMClass is the exe name, which SDL uses as the X11 class and Wayland app_id, and Icon= the <tool>.png installed beside it.
 function Tool-Entry-Path([string]$name) { return Join-Path (Applications-Folder) ("mealkit-" + $name.ToLower() + ".desktop") }
 function Write-Tool-Entry([string]$name, [string]$folder) {
     if (-not $onLinux) { return }
@@ -113,14 +119,27 @@ function Write-Tool-Entry([string]$name, [string]$folder) {
     $icon = Join-Path $folder "$name.png"
     $text = "[Desktop Entry]`nType=Application`nName=$name`n" + $(if ($summary) { "Comment=$summary`n" } else { "" }) +
             "Exec=`"$(Join-Path $folder $exe)`"`nPath=$folder`n" + $(if (Test-Path $icon) { "Icon=$icon`n" } else { "" }) +
-            "Terminal=false`nNoDisplay=true`nCategories=Development;`nStartupWMClass=$exe`n"
+            "Terminal=false`nCategories=Development;`nStartupNotify=true`nStartupWMClass=$exe`n"
     New-Item -ItemType Directory -Force (Applications-Folder) | Out-Null
     [IO.File]::WriteAllText((Tool-Entry-Path $name), $text, (New-Object Text.UTF8Encoding $false))
+    Refresh-Desktop-Database
+}
+function Write-Editor-Entry([string]$folder) {
+    if (-not $onLinux) { return }
+    $exe = @("build/linux/Editor/bin/MealKitEditor", "build/Editor/bin/MealKitEditor") |
+        ForEach-Object { Join-Path $folder $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    $icon = Join-Path $folder "engine/res/MealKitEditor.png"
+    if (-not $exe) { throw "Editor executable is missing under $folder" }
+    if (-not (Test-Path $icon)) { throw "Editor icon is missing: $icon" }
+    $text = "[Desktop Entry]`nType=Application`nName=MealKit Editor`nComment=Edit and run MealKit projects`nExec=`"$exe`"`nPath=$(Split-Path $exe -Parent)`nIcon=$icon`nTerminal=false`nCategories=Development;`nStartupNotify=true`nStartupWMClass=MealKitEditor`n"
+    New-Item -ItemType Directory -Force (Applications-Folder) | Out-Null
+    [IO.File]::WriteAllText((Join-Path (Applications-Folder) "mealkit-editor.desktop"), $text, (New-Object Text.UTF8Encoding $false))
+    Refresh-Desktop-Database
 }
 function Remove-Tool-Entry([string]$name) {
     if (-not $onLinux) { return }
     $path = Tool-Entry-Path $name
-    if (Test-Path $path) { Remove-Item -LiteralPath $path -Force }
+    if (Test-Path $path) { Remove-Item -LiteralPath $path -Force; Refresh-Desktop-Database }
 }
 function Shortcut-Folders {
     if ($onLinux) { return @((Applications-Folder)) }
@@ -171,6 +190,7 @@ if ($Command -eq "uninstall") {
         $link = Join-Path $folder $(if ($onLinux) { "mealkit-manager.desktop" } else { "MealKit Manager.lnk" })
         if (Test-Path $link) { Remove-Item -Force $link; Write-Output "removed`t$link" }
     }
+    Refresh-Desktop-Database
     $key = if ($onLinux) { "" } else { Uninstall-Key }
     if ($key -and (Test-Path $key)) { Remove-Item -Recurse -Force $key; Write-Output "removed`t$key" }
     # The folder holds this script: PowerShell has read it already, so it can go too
@@ -453,6 +473,7 @@ try {
             Fail "Could not replace the Manager files: $($_.Exception.Message)"
         }
         Register $To
+        if ($onLinux) { Make-Shortcut (Applications-Folder) $exe | Out-Null }
         Write-Output "updated`t$($mgr.version)"
         exit 0
     }
@@ -473,7 +494,14 @@ try {
     $entry = $engines | Where-Object { $_.version -eq $Version -and (PlatformOf $_) -eq $platform } | Select-Object -First 1
     if (-not $entry) { Fail "Engine $Version is not in the release index for $platform." }
     $target = Join-Path $Root $Version
-    if (Test-Path (Join-Path $target "VERSION")) { Fail "Engine $Version is already installed in $target" }
+    if (Test-Path (Join-Path $target "VERSION")) {
+        if ($onLinux) {
+            try { Write-Editor-Entry $target } catch { Fail "Could not register MealKit Editor: $($_.Exception.Message)" }
+            Write-Output "registered`t$target"
+            exit 0
+        }
+        Fail "Engine $Version is already installed in $target"
+    }
 
     $zip = Join-Path $temp "engine.zip"
     Write-Host "[MealKit] Downloading engine $Version ($([math]::Round($entry.size / 1MB)) MB)"
@@ -490,6 +518,7 @@ try {
     if (-not (Test-Path (Join-Path $staging "INSTALLED"))) { Remove-Item -Recurse -Force $staging; Fail "The package has no INSTALLED file: not an engine package." }
     if (Test-Path $target) { Remove-Item -Recurse -Force $target }
     Rename-Item $staging (Split-Path $target -Leaf)
+    try { Write-Editor-Entry $target } catch { Write-Host "[MealKit] No Editor .desktop entry: $($_.Exception.Message)" }
     Write-Output "installed`t$target"
     exit 0
 } finally {

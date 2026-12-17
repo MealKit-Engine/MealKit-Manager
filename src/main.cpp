@@ -536,6 +536,7 @@ int main(int argc, char** argv) {
         app.window = host.window;
         app.iconFont = host.iconFont;
         app.renderer = host.renderer;
+        app.syncDesktopEntries = !automated && !std::getenv("MEALKIT_USER_DIR");
         app.init(engine, common.userDir("MealKit Manager"));
         app.shell().commandLine(common.commands, common.palette ? common.palette->c_str() : nullptr);
         if (!common.lang.empty()) mkmanager::setLanguage(common.lang);

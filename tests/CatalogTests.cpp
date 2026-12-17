@@ -1,6 +1,7 @@
 // MealKit Manager tests (without a window): creates a fake user folder/engine/projects/tools and checks what Catalog reads.
 //   mkmanager_tests   PASS or FAILED at the end
 #include "Catalog.h"
+#include "DesktopEntries.h"
 #include "Strings.h"
 #include "History.h"
 #include "Share.h"
@@ -673,6 +674,62 @@ void testLfs() {
     std::filesystem::remove_all(dir);
 }
 
+void testDesktopEntries(const fs::path& root) {
+#if defined(__linux__)
+    const fs::path userDir = root / "user";
+    const fs::path mgrDir = root / "manager";
+    const fs::path mgrExe = mgrDir / "MealKitManager";
+    const fs::path engDir = root / "engine";
+    const fs::path editorExe = engDir / "build/linux/Editor/bin/MealKitEditor";
+    const fs::path toolDir = userDir / "tools/MkAudio";
+    const fs::path appsDir = root / "applications";
+    write(mgrExe, "");
+    write(mgrDir / "MealKitManager.png", "png");
+    write(engDir / "VERSION", "0.9.0\n");
+    write(engDir / "tools/new_project.ps1", "");
+    write(engDir / "engine/res/MealKitEditor.png", "png");
+    write(editorExe, "");
+    write(toolDir / "mealkit-tool.txt", "@format tool 1\nname MkAudio\nversion 0.1.0\nexe MkAudio\nprotocol 1\nsummary Audio tool\n");
+    write(toolDir / "MkAudio", "");
+    write(toolDir / "MkAudio.png", "png");
+    const fs::path oldToolDir = userDir / "tools/MkUI";
+    write(oldToolDir / "mealkit-tool.txt", "@format tool 1\nname MkUI\nversion 0.1.0\nexe MkUI\nprotocol 1\n");
+    write(oldToolDir / "MkUI", ""); // older tool release without MkUI.png beside the exe
+
+    setenv("MEALKIT_USER_DIR", str(userDir).c_str(), 1);
+    Catalog c;
+    c.load(str(engDir));
+    CHECK(syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir)));
+    CHECK(!syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir))); // second call is a no-op when unchanged
+
+    const std::string mgrDesktop = readText(appsDir / "mealkit-manager.desktop");
+    CHECK(mgrDesktop.find("StartupWMClass=MealKitManager") != std::string::npos);
+    CHECK(mgrDesktop.find("Icon=" + str(mgrDir / "MealKitManager.png")) != std::string::npos);
+
+    const std::string edDesktop = readText(appsDir / "mealkit-editor.desktop");
+    CHECK(edDesktop.find("StartupWMClass=MealKitEditor") != std::string::npos);
+    CHECK(edDesktop.find("Icon=" + str(engDir / "engine/res/MealKitEditor.png")) != std::string::npos);
+
+    const std::string toolDesktop = readText(appsDir / "mealkit-mkaudio.desktop");
+    CHECK(toolDesktop.find("StartupWMClass=MkAudio") != std::string::npos);
+    CHECK(toolDesktop.find("NoDisplay=true") == std::string::npos);
+    CHECK(toolDesktop.find("Icon=" + str(toolDir / "MkAudio.png")) != std::string::npos);
+
+    const std::string fallbackDesktop = readText(appsDir / "mealkit-mkui.desktop");
+    CHECK(fallbackDesktop.find("StartupWMClass=MkUI") != std::string::npos);
+    CHECK(fallbackDesktop.find("Icon=" + str(userDir / "icons/MkUI.png")) != std::string::npos);
+    CHECK(fs::exists(userDir / "icons/MkUI.png"));
+
+    // Preserves an existing valid editor.sh entry
+    const std::string customEditor = "[Desktop Entry]\nExec=\"" + str(engDir / "editor.sh") + "\"\nPath=" + str(engDir) + "\n";
+    write(appsDir / "mealkit-editor.desktop", customEditor);
+    CHECK(!syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir)));
+    CHECK(readText(appsDir / "mealkit-editor.desktop") == customEditor);
+#else
+    (void)root;
+#endif
+}
+
 int main() {
     const fs::path root = fs::temp_directory_path() / "mkmanager_tests";
     std::error_code ec;
@@ -691,6 +748,7 @@ int main() {
     testHistory(root / "history");
     testShare(root / "share");
     testLfs();
+    testDesktopEntries(root / "desktop");
     fs::remove_all(root, ec);
     std::printf(g_failures ? "FAILED (%d)\n" : "PASS\n", g_failures);
     return g_failures ? 1 : 0;
