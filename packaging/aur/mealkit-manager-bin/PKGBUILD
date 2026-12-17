@@ -1,0 +1,54 @@
+# Maintainer: KingProtea99
+# Installs the prebuilt MealKit Manager from the GitHub release. The SETUP file is left out, so the Manager runs in place
+# from /opt/mealkit-manager (pacman owns the files) instead of copying itself into ~/.local/share.
+pkgname=mealkit-manager-bin
+_name=mealkit-manager
+pkgver=0.6.1
+pkgrel=1
+pkgdesc='MealKit Manager: install MealKit engines and tools, open projects'
+arch=('x86_64')
+url='https://github.com/MealKit-Engine/MealKit-Manager'
+license=('MIT')
+depends=('gcc-libs' 'glibc')
+optdepends=('vulkan-icd-loader: GPU rendering in the tools'
+            'libx11: X11 window support'
+            'wayland: Wayland window support'
+            'libxkbcommon: keyboard input'
+            'powershell-bin: engine and tool install scripts (install.ps1)')
+provides=('mealkit-manager')
+conflicts=('mealkit-manager')
+options=('!strip')
+source=("$_name-$pkgver-linux-x64.zip::$url/releases/download/v$pkgver/$_name-$pkgver-linux-x64.zip")
+sha256sums=('a48bddad46d04bb8c35e8cb9d97e09a77917a59ce8fea0e55dd603dc3a109b8e')
+noextract=("$_name-$pkgver-linux-x64.zip")
+
+prepare() {
+  mkdir -p app
+  bsdtar -xf "$_name-$pkgver-linux-x64.zip" -C app
+}
+
+package() {
+  cd app
+  install -d "$pkgdir/opt/$_name"
+  install -m755 MealKitManager "$pkgdir/opt/$_name/"
+  install -m644 FluentSystemIcons-Regular.ttf Pretendard-Regular.ttf Pretendard-SemiBold.ttf MealKitManager.png install.ps1 "$pkgdir/opt/$_name/"
+  install -d "$pkgdir/usr/bin"
+  ln -s "/opt/$_name/MealKitManager" "$pkgdir/usr/bin/$_name"
+  install -Dm644 MealKitManager.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/MealKitManager.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 Pretendard-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/Pretendard-OFL.txt"
+  cat > "$srcdir/$_name.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=MealKit Manager
+Comment=Install MealKit engines and tools, open projects
+Exec=/opt/$_name/MealKitManager
+Path=/opt/$_name
+Icon=MealKitManager
+Terminal=false
+Categories=Development;
+StartupNotify=true
+StartupWMClass=MealKitManager
+DESKTOP
+  install -Dm644 "$srcdir/$_name.desktop" "$pkgdir/usr/share/applications/$_name.desktop"
+}
