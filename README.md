@@ -6,6 +6,7 @@ Hub app for the [MealKit](https://github.com/MealKit-Engine/MealKit) tool family
 
 - **Editor languages** (Settings > General): installs, updates and removes editor language packs from the release index into `<user folder>/languages`.
 - **Projects**: recent and favorite projects (the same list the editor keeps), search, create a new project, import a folder, open it in its engine's editor, upgrade it when the engine is newer, show the folder. New Project lists the registry's source modules to add (`new_project.ps1 -Modules`; `--modules a,b` on the command line). A project's modules are managed afterwards in the editor's [Modules] window.
+- **Mods**: a project's menu has [Mods...] for the mods of the game itself (`<game data>/<project name>/mods`, `src/AppMods.cpp`; `--mods-dialog <folder>` for screen checks). Not the same as a project's source modules.
 - **Settings > Engines**: the engines your projects point to, plus folders you add. Builds an engine's editor when it is missing. Installs engines from the release index (`scripts/install.ps1`: download, SHA-256 check, extract) without building them.
 - **Tools**: every MealKit tool of the release index (MkAudio, MkUI, MkRender, ...) and every installed one in one list, each with one button: install (matched to an installed engine), update, or open with a project (the arrow picks another). Update All, uninstall, and a project's More > Open with Tool (installs first when needed).
 
@@ -32,6 +33,8 @@ build.bat install    :: also install to %LOCALAPPDATA%\MealKit\manager
 ```
 
 Linux (Ubuntu): a C++20 compiler, CMake 3.25+, Ninja and PowerShell 7 (`pwsh`); from the MealKit workspace, `.claude/scripts/mk-build.ps1 -Repo MealKit-Manager` builds into `build/linux`. It reads the release index's `linux-x64` entries (`platform` field; an entry without one is `windows-x64`). `pwsh -File scripts/package.ps1` writes `mealkit-manager-<version>-linux-x64.zip`; run from the unzipped folder, the Manager installs itself into `~/.local/share/MealKit/manager` with an application menu entry (`install.ps1 self`; update and `--uninstall` work like on Windows).
+
+Linux packaging: `packaging/aur/mealkit-manager-bin` holds the AUR PKGBUILD for the Linux release zip.
 
 Other platforms: `cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/linux && ctest --test-dir build/linux` (`build/<os>`: `linux`, `macos`).
 
@@ -64,7 +67,7 @@ Every action is in one command table: Ctrl+P opens the command palette, F1 lists
 
 ## Third-party
 
-[SDL3](https://github.com/libsdl-org/SDL) (zlib) and [Dear ImGui](https://github.com/ocornut/imgui) (MIT) in `third_party/`, the same versions as MkAudio.
+[SDL3](https://github.com/libsdl-org/SDL) (zlib) and [Dear ImGui](https://github.com/ocornut/imgui) (MIT) in `third_party/`, the same versions as MkAudio (plus Fluent UI System Icons in `third_party/fluent-icons` and Pretendard in `third_party/pretendard`, copied next to the exe).
 [mkcontract](https://github.com/MealKit-Engine/MealKit-Contract) (MIT) in `third_party/mkcontract/` reads and writes the shared files in the table above, the same code the MealKit editor uses
 (its `docs/CONTRACT.md` is the spec). Update it with that repo's `tools/vendor.ps1 -To third_party/mkcontract`.
 [MkKit](https://github.com/MealKit-Engine/MkKit) (MIT) in `third_party/mkkit/` is the suite's theme, widgets, strings and language setting. Change them there and copy a tag in with its `tools/vendor.ps1 -To third_party/mkkit`.
