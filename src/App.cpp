@@ -674,7 +674,15 @@ std::string App::iconLabel(const char* glyph, const char* label) const {
 }
 
 bool App::iconButton(const char* glyph, const std::string& name, bool small, const char* detail, const std::string& suffix) {
-    return mkkit::iconButton(glyph, name.c_str(), {.iconFont = iconFont, .small = small, .square = false, .detail = detail, .suffix = suffix.c_str()});
+    const bool clicked =
+        mkkit::iconButton(glyph, name.c_str(), {.iconFont = iconFont, .small = small, .square = false, .detail = detail, .suffix = suffix.c_str()});
+    // Every icon action has a second way in: a right-click item with its name (TOOL_DESIGN section 1)
+    bool picked = false;
+    if (ImGui::BeginPopupContextItem()) {
+        picked = ImGui::MenuItem(iconLabel(glyph, name.c_str()).c_str());
+        ImGui::EndPopup();
+    }
+    return clicked || picked;
 }
 
 void App::removeMissingProjects() {
