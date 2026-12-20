@@ -202,6 +202,8 @@ inline constexpr const char* kInstallToolsCommand = "sudo apt install build-esse
 std::string minorOf(const std::string& version);
 // true if version a < b, comparing the numbers
 bool versionLess(const std::string& a, const std::string& b);
+// The newest release of the same MINOR as an installed engine that is newer than it (the list is newest first); nullptr if it is up to date
+const Release* newerEngineRelease(const std::string& installedVersion, const std::vector<Release>& releases);
 // Sets the first "key value" line of mealkit.project (added at the end when missing; a blank value removes it). Other lines,
 // comments and line endings are kept
 bool setProjectKey(const std::string& projectDirectory, const std::string& key, const std::string& value);

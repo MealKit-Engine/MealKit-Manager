@@ -128,6 +128,7 @@ constexpr mkkit::Translation kKorean[] = {
     {"needs another Manager", "다른 Manager 버전 필요"},
     {"no matching engine", "맞는 엔진 없음"},
     {"Update to %s", "%s(으)로 업데이트"},
+    {"Installs the new engine and its editor next to this one.", "새 엔진과 에디터를 이 엔진 옆에 설치합니다."},
     {"Install %s %s", "%s %s 설치"},
     {"MealKit Manager %s is available (this is %s).", "MealKit Manager %s이(가) 나왔습니다 (지금 %s)."},
     {"Update and Restart", "업데이트 후 다시 시작"},

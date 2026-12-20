@@ -351,7 +351,7 @@ void App::enginesTab() {
     if (ImGui::BeginTable("##engines", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn(tr("Engine"), ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn(tr("Used by"), ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize(tr("Used by")).x * 2.2f);
-        ImGui::TableSetupColumn("##build", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Build Editor").x * 1.6f);
+        ImGui::TableSetupColumn("##build", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Update to 0.00.000").x * 1.8f);
         ImGui::TableHeadersRow();
         for (const Engine& e : m_catalog.engines()) {
             ImGui::PushID(e.directory.c_str());
@@ -397,6 +397,12 @@ void App::enginesTab() {
 #else
                     m_job.start(tr("Editor build"), powershellArgs(pathJoin(e.directory, "build" ".ps1"), {"Editor"}));
 #endif
+                ImGui::EndDisabled();
+            } else if (const Release* newer = newerEngineRelease(e.version, m_releases)) {
+                // A newer patch of this MINOR is in the release index: installs next to this one (the editor comes with the package)
+                ImGui::BeginDisabled(m_job.running());
+                if (actionButton(kIconSync, trf("Update to %s", newer->version.c_str()), true, tr("Installs the new engine and its editor next to this one.")))
+                    requestEngineInstall(*newer);
                 ImGui::EndDisabled();
             }
             ImGui::PopID();

@@ -268,6 +268,10 @@ void testEngineMatching(const fs::path& root) {
     const std::vector<Release> releases = {{"0.9.6", "u", "s", 1}, {"0.8.4", "u", "s", 1}};
     const Release* r = Catalog::releaseFor(catalog.projects()[2], releases);
     CHECK(r && r->version == "0.8.4");
+    const std::vector<Release> patches = {{"0.9.7", "u", "s", 1}, {"0.10.1", "u", "s", 1}, {"0.9.5", "u", "s", 1}};
+    const Release* up = newerEngineRelease("0.9.2", patches);
+    CHECK(up && up->version == "0.9.7"); // newest patch of the same MINOR, not the 0.10 one
+    CHECK(!newerEngineRelease("0.9.7", patches) && !newerEngineRelease("0.8.1", patches) && !newerEngineRelease("", patches));
 
     const std::string here = std::string("\t\t\t") + kPlatform; // empty summary and icon, then the platform column
     const std::vector<ToolRelease> tools = parseToolReleases(

@@ -464,6 +464,15 @@ const Engine* Catalog::engineFor(const Project& project, bool* byVersion) const 
     return best;
 }
 
+const Release* newerEngineRelease(const std::string& installedVersion, const std::vector<Release>& releases) {
+    const std::string minor = minorOf(installedVersion);
+    if (minor.empty()) return nullptr;
+    const Release* best = nullptr;
+    for (const Release& r : releases)
+        if (minorOf(r.version) == minor && versionLess(installedVersion, r.version) && (!best || versionLess(best->version, r.version))) best = &r;
+    return best;
+}
+
 const Release* Catalog::releaseFor(const Project& project, const std::vector<Release>& releases) {
     const std::string minor = minorOf(project.engineVersion);
     if (minor.empty()) return nullptr;
