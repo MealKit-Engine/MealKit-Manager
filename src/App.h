@@ -26,7 +26,7 @@ namespace mkmanager {
 
 struct SuiteTool; // App.cpp: the MealKit tool family the Tools page always lists
 
-// Segoe Fluent Icons / MDL2 Assets glyphs, one per action across the suite (engine docs/TOOL_DESIGN.md "Glyphs")
+// Fluent UI System Icons glyphs, one per action across the suite (engine docs/TOOL_DESIGN.md "Glyphs")
 inline constexpr const char* kIconRemove = "\xEE\xAF\x90";     // subtract remove from a list
 inline constexpr const char* kIconUp = "\xEF\x86\x9B";         // arrow_up upgrade
 inline constexpr const char* kIconCopy = "\xEF\x8C\xAB";
