@@ -7,6 +7,7 @@
 //   engine folder                                 VERSION, build\<os>\Editor\bin\MealKitEditor.exe (or build\Editor\bin before 0.9.13), tools\new_project.ps1
 #include <mkcontract/Files.h>
 #include <mkcontract/Live.h>
+#include <mkcontract/Project.h>
 #include <mkcontract/Tool.h>
 #include <mkcontract/User.h>
 
@@ -38,21 +39,12 @@ inline constexpr const char* kPlatform = "windows-x64";
 inline constexpr const char* kPlatform = "linux-x64";
 #endif
 
-struct Project {
-    std::string directory;
-    std::string name;
-    std::string engine;        // engine line of mealkit.project (blank if absent: the engine repo itself or a sample inside it)
-    std::string engineVersion; // engine version that created or upgraded the project
-    std::string created;
-    long long modified = 0;    // newest change in the folder (unix seconds; projectModified), 0 if unknown
-    std::string icon;          // mealkit.project "icon" (relative path; blank = icon.png)
-    bool valid = false;        // the folder has mealkit.project with a name
+// mealkit.project as every host reads it (mkcontract/Project.h), and what the list adds
+struct Project : mkcontract::ProjectInfo {
+    long long modified = 0; // newest change in the folder (unix seconds; mkcontract::projectModified), 0 if unknown
     bool favorite = false;
-    bool temp = false;         // inside %TEMP% (isTempFolder): kept out of the way in the list
+    bool temp = false;      // inside %TEMP% (isTempFolder): kept out of the way in the list
 };
-
-// Newest write time among mealkit.project and the files two levels down (build/, export/ and dot folders skipped), unix seconds
-long long projectModified(const std::string& directory);
 
 struct Engine {
     std::string directory;

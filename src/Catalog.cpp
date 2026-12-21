@@ -338,53 +338,11 @@ std::string repoFolderName(const std::string& address) {
 
 std::string enginesRoot() { return joinPath(userDirectory(), "engines"); }
 
-long long projectModified(const std::string& directory) {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    const fs::path root(std::u8string(directory.begin(), directory.end()));
-    fs::file_time_type newest = fs::file_time_type::min();
-    auto consider = [&](const fs::path& path) {
-        const fs::file_time_type t = fs::last_write_time(path, ec);
-        if (!ec && t > newest) newest = t;
-    };
-    auto skipped = [](const fs::path& path) {
-        const std::string name = path.filename().string();
-        return name.empty() || name[0] == '.' || name == "build" || name == "export" || name == "out";
-    };
-    consider(root / "mealkit.project");
-    int budget = 4000; // a huge folder doesn't stall the list
-    for (fs::directory_iterator it(root, ec), end; !ec && it != end && budget > 0; it.increment(ec), --budget) {
-        if (skipped(it->path())) continue;
-        consider(it->path());
-        if (!it->is_directory(ec)) continue;
-        for (fs::directory_iterator sub(it->path(), ec); !ec && sub != end && budget > 0; sub.increment(ec), --budget) consider(sub->path());
-        ec.clear();
-    }
-    if (newest == fs::file_time_type::min()) return 0;
-    const auto system = std::chrono::time_point_cast<std::chrono::seconds>(newest - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
-    return static_cast<long long>(system.time_since_epoch().count());
-}
-
 bool readProject(const std::string& directory, Project& out) {
     out = Project{};
-    out.directory = normalizeDirectory(directory);
-    const std::string file = joinPath(out.directory, "mealkit.project");
-    if (!pathExists(file)) return false;
-    out.name = readKey(file, "name");
-    out.engine = readKey(file, "engine");
-    // A relative engine line is relative to the project folder (same as build.ps1, CMakeLists.txt and editor.bat), not to the Manager's working folder
-    if (!out.engine.empty()) {
-        const std::filesystem::path engine = mkcontract::pathOf(out.engine);
-        const bool windowsDrive = out.engine.size() > 1 && out.engine[1] == ':';
-        if (!engine.is_absolute() && !windowsDrive && out.engine.front() != '/' && out.engine.front() != '\\')
-            out.engine = normalizeDirectory(mkcontract::utf8Of(mkcontract::pathOf(out.directory) / engine));
-    }
-    out.engineVersion = readKey(file, "engineVersion");
-    out.created = readKey(file, "created");
-    out.icon = readKey(file, "icon"); // blank: icon.png
-    out.valid = !out.name.empty();
-    if (out.valid) out.modified = projectModified(out.directory);
-    return out.valid;
+    if (!mkcontract::readProject(directory, out)) return false;
+    out.modified = mkcontract::projectModified(out.directory);
+    return true;
 }
 
 bool readEngine(const std::string& directory, Engine& out) {

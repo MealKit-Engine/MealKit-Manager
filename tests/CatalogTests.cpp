@@ -308,8 +308,7 @@ void testEngineMatching(const fs::path& root) {
     readProject(str(none), p);
     CHECK(p.icon.empty() && !fs::exists(none / "icon.png"));
     mkcontract::writeFile(str(root / "fake.png"), "GIF89a");
-    CHECK(!setProjectIcon(str(none), str(root / "fake.png"), iconError) && iconError == "not a PNG file");
-}
+    CHECK(!setProjectIcon(str(none), str(root / "fake.png"), iconError) && iconError == "not a PNG file");}
 
 // Projects under %TEMP% are kept out of the way in the list
 void testTempFolder(const fs::path& root) {

@@ -66,7 +66,7 @@ def logo_header():
         "",
         "// The MealKit Manager's own logo (128 px PNG) for the top bar and the Linux window icon. Copied from res/MealKitManager.png",
         "// (the file the Linux .desktop entry uses; written by the engine's tools/make_suite_icons.py) by tools/make_tool_icons.py;",
-        "// the engine logo in Logo.h stays the default project icon.",
+        "// the engine logo (MkKit's MealKitLogo.h) stays the default project icon.",
         "#include <cstddef>",
         "",
         "namespace mkmanager {",

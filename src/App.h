@@ -10,6 +10,7 @@
 #include "Sync.h"
 
 #include <mkcontract/Modules.h>
+#include <mkkit/ProjectIcons.h>
 #include <mkkit/Shell.h>
 
 #include <map>
@@ -49,7 +50,6 @@ inline constexpr const char* kIconTools = "\xEE\xBA\x87";    // wrench_screwdriv
 inline constexpr const char* kIconSettings = "\xEF\x9A\xA9"; // settings Setting
 inline constexpr const char* kIconCancel = "\xEF\x8D\xA9";   // dismiss close, dismiss
 inline constexpr const char* kIconEdit = "\xEF\x8F\x9D";     // edit edit, rename
-inline constexpr const char* kIconChevronDown = "\xEF\x8A\xA3"; // chevron_down more choices of a split button
 inline constexpr const char* kIconView = "\xEE\x97\xB2";        // eye show hidden items
 inline constexpr const char* kIconHide = "\xEE\x97\xB5";        // eye_off hide them again
 
@@ -109,12 +109,8 @@ private:
     bool actionButton(const char* glyph, const std::string& label, bool primary = false, const char* tooltip = nullptr);
     float actionWidth(const char* glyph, const std::string& label) const; // what actionButton draws with: size rows by this
     void pageTitle(const char* title);
-    // Project icons (mealkit.project "icon", default icon.png), loaded once per folder; null = draw the letter tile
-    std::map<std::string, SDL_Texture*> m_icons;
-    SDL_Texture* projectIcon(const Project& p);
-    SDL_Texture* m_logo = nullptr; // the MealKit logo (Logo.h), the default icon
-    bool m_logoLoaded = false;
-    SDL_Texture* logoTexture();
+    mkkit::ProjectIcons m_projectIcons;           // each project's icon, else the MealKit logo
+    std::map<std::string, SDL_Texture*> m_icons; // template pictures by file (templateTexture)
     SDL_Texture* m_managerLogo = nullptr; // the Manager's own logo (ManagerLogo.h), the top bar
     bool m_managerLogoLoaded = false;
     SDL_Texture* managerLogoTexture();
@@ -152,7 +148,10 @@ private:
     void launchTool(const Tool& tool, const std::string& project);
     std::string toolProject() const;
     void writeAvailableToolsFile();
-    void openWithMenu(const Project& p, bool busy);
+    bool canOpenWith() const;                          // a tool is installed or can be
+    void openWithItems(const Project& p, bool busy);   // the row's tools button
+    void openWithMenu(const Project& p, bool busy);    // the same under "Open with Tool" in the project menu
+    void toolProjectPicker(const Project* project);    // the Tools page: which project [Open] uses
     std::vector<std::string> m_toolQueue; // tools waiting to install ([Update All])
     bool m_jobChangesLanguage = false;    // the running job installs or removes an editor language pack
     std::string m_jobInstallsTool;        // the running job installs this tool
@@ -242,7 +241,7 @@ private:
     std::string m_pendingFavorite;
     bool m_pendingFavoriteOn = false;
     // Row actions (the row's buttons, Enter, double-click and the menu), run after the list is drawn
-    enum class RowAction { Open, Upgrade, InstallEngine, Locate, Sync, Locks, History, Share, BackToMain };
+    enum class RowAction { Open, Upgrade, InstallEngine, FindEngine, Locate, Sync, Locks, History, Share, BackToMain };
     std::string m_pendingAction;
     RowAction m_pendingKind = RowAction::Open;
     void requestRow(const std::string& folder, RowAction kind) {

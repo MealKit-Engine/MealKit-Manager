@@ -10,6 +10,7 @@
 #include <mkkit/FuzzyMatch.h>
 #include <mkkit/Status.h>
 #include <mkkit/Controls.h>
+#include <mkkit/Projects.h>
 #include <mkkit/Language.h>
 
 #include <SDL3/SDL.h>

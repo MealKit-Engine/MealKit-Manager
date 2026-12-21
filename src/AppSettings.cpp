@@ -376,6 +376,23 @@ void App::takePickedFolder() {
         }
         m_catalog.addEngine(e.directory);
         setStatus(trf("Added engine %s", e.version.c_str()), false);
+    } else if (purpose == 8) { // [Find Engine...] of a project whose engine isn't in the list
+        Engine e;
+        if (!readEngine(picked, e)) {
+            setStatus(trf("%s is not a MealKit engine folder (VERSION, tools\\new_project.ps1)", picked.c_str()), true);
+            return;
+        }
+        m_catalog.addEngine(e.directory);
+        reload();
+        // An engine of the version the project names is used by itself; otherwise the project has to point at it
+        for (const Project& p : m_catalog.projects()) {
+            if (!sameDirectory(p.directory, m_pickProject) || m_catalog.engineFor(p)) continue;
+            if (!setProjectEngine(p.directory, e.directory)) {
+                setStatus(trf("Cannot write %s", pathJoin(p.directory, mkcontract::kProjectFile).c_str()), true);
+                return;
+            }
+        }
+        setStatus(trf("Added engine %s", e.version.c_str()), false);
     } else if (purpose == 4) { // the missing project is here now
         Project p;
         if (!readProject(picked, p)) {

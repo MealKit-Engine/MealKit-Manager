@@ -164,9 +164,8 @@ void App::toolsTab() {
         }
         ImGui::EndDisabled();
     }
-    ImGui::TextDisabled("%s", projectInfo ? trf("Tools work on the same project as the editor. [Open] opens %s.", projectInfo->name.c_str()).c_str()
-                                          : tr("Tools work on the same project as the editor."));
-    ImGui::Dummy(ImVec2(0, 8.0f * dpi));
+    toolProjectPicker(projectInfo);
+    ImGui::Dummy(ImVec2(0, 4.0f * dpi));
 
     // No release index yet and something isn't installed: say where a tool goes instead of leaving cards with no button
     int notInstalled = 0;
@@ -210,10 +209,10 @@ void App::toolsTab() {
     const bool open = ImGui::BeginChild("##tools", ImVec2(0, 0));
     ImGui::PopStyleColor();
     if (open) {
-        const float gap = 16.0f * dpi;
+        const float gap = 12.0f * dpi;
         const float avail = ImGui::GetContentRegionAvail().x;
         const int columns = std::clamp(static_cast<int>((avail + gap) / (400.0f * dpi + gap)), 1, 3);
-        const ImVec2 cardSize((avail - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns), 184.0f * dpi);
+        const ImVec2 cardSize((avail - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns), 160.0f * dpi); // the suite's five tools fit the default window
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         int i = 0;
         for (const ToolRowView& row : rows) {
@@ -266,8 +265,8 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
     const ImVec2 end(pos.x + size.x, pos.y + size.y);
     const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(pos, end);
     draw->AddRectFilled(pos, end, ImGui::GetColorU32(hovered ? theme::gray(4) : theme::gray(3)), theme::kCardRounding * dpi);
-    const float pad = 18.0f * dpi;
-    const float icon = 64.0f * dpi;
+    const float pad = 16.0f * dpi;
+    const float icon = 48.0f * dpi;
     const ImVec2 i0(pos.x + pad, pos.y + pad);
 
     // App icon (the suite's own), else a glyph tile from the manifest's icon keyword
@@ -337,11 +336,11 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
     // Name and state, right of the icon
     const float textX = i0.x + icon + 16.0f * dpi;
     draw->PushClipRect(ImVec2(textX, pos.y), ImVec2(end.x - pad, end.y), true);
-    float y = i0.y + 4.0f * dpi;
+    float y = i0.y;
     {
         theme::FontScope font(theme::kSubtitle, true);
         draw->AddText(ImVec2(textX, y), ImGui::GetColorU32(theme::gray(12)), row.name.c_str());
-        y += ImGui::GetTextLineHeight() + 6.0f * dpi;
+        y += ImGui::GetTextLineHeight() + 4.0f * dpi;
     }
     {
         theme::FontScope font(theme::kCaption);
@@ -365,18 +364,19 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
     if (!summary.empty()) {
         theme::FontScope font(theme::kBody);
         draw->PushClipRect(pos, ImVec2(end.x, bottomY - 4.0f * dpi), true);
-        draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(i0.x, i0.y + icon + 14.0f * dpi), ImGui::GetColorU32(theme::gray(11)),
+        draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(i0.x, i0.y + icon + 10.0f * dpi), ImGui::GetColorU32(theme::gray(11)),
                       summary.c_str(), nullptr, size.x - pad * 2);
         draw->PopClipRect();
     }
 
-    // Bottom right: More (installed only), then the state button (Open is a split button: the arrow picks the project)
+    // Bottom right: More (installed only), then the state button (which project it opens: the picker above the cards)
     float right = end.x - pad;
     if (row.installed) {
         right -= button;
         ImGui::SetCursorScreenPos(ImVec2(right, bottomY));
         if (iconButton(kIconMore, tr("More"))) ImGui::OpenPopup("##more");
         if (ImGui::BeginPopup("##more")) {
+            if (kind == Kind::Open && ImGui::MenuItem(iconLabel(kIconLaunch, tr("Open without a project")).c_str())) launchTool(*row.installed, {});
             if (ImGui::MenuItem(iconLabel(kIconFolderOpen, tr("Show Folder")).c_str())) SDL_OpenURL(("file:///" + row.installed->folder).c_str());
             const bool ours = sameDirectory(row.installed->folder, pathJoin(toolsRoot(), row.name));
             ImGui::BeginDisabled(busy || !ours);
@@ -394,8 +394,7 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
                             : kind == Kind::Source   ? kIconLaunch
                                                      : kIconDownload;
         const float w = actionWidth(glyph, label);
-        const float arrow = kind == Kind::Open ? button : 0.0f;
-        right -= w + arrow;
+        right -= w;
         ImGui::SetCursorScreenPos(ImVec2(right, bottomY));
         ImGui::BeginDisabled(busy && kind != Kind::Open && kind != Kind::Settings && kind != Kind::Source);
         const std::string openTip = kind == Kind::Source ? std::string(tr("Opens the tool's source repository (how to build it is in its README)"))
@@ -411,22 +410,6 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
             else if (kind == Kind::Settings) m_openSettings = true;
         }
         ImGui::EndDisabled();
-        if (kind == Kind::Open) {
-            ImGui::SetCursorScreenPos(ImVec2(right + w, bottomY));
-            if (iconButton(kIconChevronDown, tr("Open with..."))) ImGui::OpenPopup("##openwith");
-            if (ImGui::BeginPopup("##openwith")) {
-                int shown = 0;
-                for (const Project& p : m_catalog.projects()) {
-                    if (!p.valid || shown >= 12) continue;
-                    ++shown;
-                    if (ImGui::MenuItem(p.name.c_str())) launchTool(*row.installed, p.directory);
-                    ImGui::SetItemTooltip("%s", p.directory.c_str());
-                }
-                ImGui::Separator();
-                if (ImGui::MenuItem(tr("Without a project"))) launchTool(*row.installed, {});
-                ImGui::EndPopup();
-            }
-        }
     }
 
     // Bottom left: the file types it opens, as small tags (clipped before the buttons)
@@ -463,29 +446,64 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
     }
 }
 
-// Project row menu: Open with a tool. Tools that aren't installed yet are installed first, then opened
-void App::openWithMenu(const Project& p, bool busy) {
+bool App::canOpenWith() const {
     const std::vector<ToolRowView> rows = toolRows();
-    // Only when a tool can be opened or installed (the suite's tools are always in the rows, installed or not)
-    if (std::none_of(rows.begin(), rows.end(), [](const ToolRowView& r) { return r.installed || (r.release && r.matches); })) return;
+    return std::any_of(rows.begin(), rows.end(), [](const ToolRowView& r) { return r.installed || (r.release && r.matches); });
+}
+
+// Open with a tool. Tools that aren't installed yet are installed first, then opened
+void App::openWithItems(const Project& p, bool busy) {
+    for (const ToolRowView& row : toolRows()) {
+        if (row.installed && row.installed->protocol == kLiveProtocol) {
+            if (ImGui::MenuItem(row.name.c_str())) launchTool(*row.installed, p.directory);
+        } else if (!row.installed && row.release && row.matches) {
+            ImGui::BeginDisabled(busy);
+            if (ImGui::MenuItem(trf("Install %s, then open", row.name.c_str()).c_str())) {
+                m_openAfterInstall = row.name;
+                m_openAfterInstallProject = p.directory;
+                installTool(row.name);
+            }
+            ImGui::EndDisabled();
+        }
+    }
+}
+
+void App::openWithMenu(const Project& p, bool busy) {
+    if (!canOpenWith()) return; // the suite's tools are always in the rows, installed or not
     ImGui::BeginDisabled(!p.valid);
     if (ImGui::BeginMenu(tr("Open with Tool"))) {
-        for (const ToolRowView& row : rows) {
-            if (row.installed && row.installed->protocol == kLiveProtocol) {
-                if (ImGui::MenuItem(row.name.c_str())) launchTool(*row.installed, p.directory);
-            } else if (!row.installed && row.release && row.matches) {
-                ImGui::BeginDisabled(busy);
-                if (ImGui::MenuItem(trf("Install %s, then open", row.name.c_str()).c_str())) {
-                    m_openAfterInstall = row.name;
-                    m_openAfterInstallProject = p.directory;
-                    installTool(row.name);
-                }
-                ImGui::EndDisabled();
-            }
-        }
+        openWithItems(p, busy);
         ImGui::EndMenu();
     }
     ImGui::EndDisabled();
+}
+
+// "Tools open  [FuseTag v]": the project selected on the Projects page, changed here without going back
+void App::toolProjectPicker(const Project* project) {
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    ImGui::AlignTextToFramePadding();
+    if (!project) {
+        ImGui::TextDisabled("%s", tr("Tools work on the same project as the editor."));
+        return;
+    }
+    ImGui::TextDisabled("%s", tr("Tools open"));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(240.0f * dpi);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(400.0f * dpi, 0.0f), ImVec2(400.0f * dpi, 360.0f * dpi));
+    if (!ImGui::BeginCombo("##toolproject", project->name.c_str())) {
+        ImGui::SetItemTooltip("%s", project->directory.c_str());
+        return;
+    }
+    m_projectIcons.setRenderer(renderer);
+    for (const Project& p : m_catalog.projects()) {
+        if (!p.valid || p.temp) continue;
+        const ImTextureID icon = m_projectIcons.get(p);
+        if (mkkit::listRow({.id = p.directory.c_str(), .name = p.name, .detail = p.directory, .state = {},
+                            .picture = [&](ImDrawList& draw, ImVec2 min, float size) { mkkit::projectPicture(draw, min, size, icon, p.name); },
+                            .selected = &p == project}))
+            m_selected = p.directory;
+    }
+    ImGui::EndCombo();
 }
 
 } // namespace mkmanager

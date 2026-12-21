@@ -2,7 +2,6 @@
 #include "AppShared.h"
 #include "DesktopEntries.h"
 #include "ImageFile.h"
-#include "Logo.h"
 #include "ManagerLogo.h"
 
 namespace mkmanager {
@@ -321,21 +320,9 @@ void App::finishJob() {
 App::~App() {
     for (auto& [folder, texture] : m_icons)
         if (texture) SDL_DestroyTexture(texture);
-    if (m_logo) SDL_DestroyTexture(m_logo);
     if (m_managerLogo) SDL_DestroyTexture(m_managerLogo);
     for (auto& [name, texture] : m_toolIcons)
         if (texture) SDL_DestroyTexture(texture);
-}
-
-SDL_Texture* App::logoTexture() {
-    if (m_logoLoaded || !renderer) return m_logo;
-    m_logoLoaded = true;
-    if (SDL_Surface* surface = SDL_LoadPNG_IO(SDL_IOFromConstMem(kLogoPng, sizeof(kLogoPng)), true)) {
-        m_logo = SDL_CreateTextureFromSurface(renderer, surface);
-        if (m_logo) SDL_SetTextureScaleMode(m_logo, SDL_SCALEMODE_LINEAR);
-        SDL_DestroySurface(surface);
-    }
-    return m_logo;
 }
 
 SDL_Texture* App::managerLogoTexture() {
@@ -382,11 +369,7 @@ void App::takePickedIcon() {
         setStatus(trf("Cannot change the icon: %s", error.c_str()), true);
         return;
     }
-    auto found = m_icons.find(project);
-    if (found != m_icons.end()) {
-        if (found->second) SDL_DestroyTexture(found->second);
-        m_icons.erase(found);
-    }
+    m_projectIcons.forget(project);
     reload();
 }
 
@@ -396,11 +379,7 @@ void App::resetIcon(const std::string& project) {
         setStatus(trf("Cannot change the icon: %s", error.c_str()), true);
         return;
     }
-    auto found = m_icons.find(project);
-    if (found != m_icons.end()) {
-        if (found->second) SDL_DestroyTexture(found->second);
-        m_icons.erase(found);
-    }
+    m_projectIcons.forget(project);
     reload();
 }
 
@@ -621,40 +600,11 @@ bool App::actionButton(const char* glyph, const std::string& label, bool primary
     return mkkit::actionButton(glyph, label.c_str(), {.primary = primary, .iconFont = iconFont, .tooltip = tooltip});
 }
 
-SDL_Texture* App::projectIcon(const Project& p) {
-    auto found = m_icons.find(p.directory);
-    if (found != m_icons.end()) return found->second;
-    SDL_Texture* texture = nullptr;
-    if (renderer && p.valid) {
-        std::string icon = p.icon.empty() ? std::string("icon.png") : p.icon;
-        std::replace(icon.begin(), icon.end(), '\\', '/');
-        if (SDL_Surface* surface = SDL_LoadPNG(pathJoin(p.directory, icon).c_str())) {
-            texture = SDL_CreateTextureFromSurface(renderer, surface);
-            if (texture) SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
-            SDL_DestroySurface(surface);
-        }
-    }
-    m_icons[p.directory] = texture;
-    return texture;
-}
-
-// The project's icon, or a rounded tile with its first letter (the suite icon family: one mark on a colored square)
+// The project's icon with the suite's corners (mkkit/Projects.h); a missing project gets the "?" tile
 void App::projectTile(const Project& p, float size) {
-    const ImVec2 pos = ImGui::GetCursorScreenPos();
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    const float rounding = size * 0.22f; // the same curve at any size
-    SDL_Texture* texture = projectIcon(p);
-    if (!texture && p.valid) texture = logoTexture();
-    if (texture) {
-        draw->AddImageRounded(ImTextureRef(reinterpret_cast<ImTextureID>(texture)), pos, ImVec2(pos.x + size, pos.y + size), ImVec2(0, 0), ImVec2(1, 1),
-                              IM_COL32_WHITE, rounding);
-    } else {
-        draw->AddRectFilled(pos, ImVec2(pos.x + size, pos.y + size), ImGui::GetColorU32(theme::gray(5)), rounding);
-        const std::string letter = "?"; // a missing project, or the logo didn't load
-        theme::FontScope font(theme::kSubtitle, true);
-        const ImVec2 text = ImGui::CalcTextSize(letter.c_str());
-        draw->AddText(ImVec2(pos.x + (size - text.x) * 0.5f, pos.y + (size - text.y) * 0.5f), IM_COL32_WHITE, letter.c_str());
-    }
+    m_projectIcons.setRenderer(renderer);
+    mkkit::projectPicture(*ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), size, p.valid ? m_projectIcons.get(p) : ImTextureID{},
+                          p.valid ? p.name : std::string());
     ImGui::Dummy(ImVec2(size, size));
 }
 
@@ -938,7 +888,8 @@ void App::projectsTab() {
         const RowAction action = m_pendingKind;
         m_pendingAction.clear();
         for (const Project& p : m_catalog.projects()) {
-            if (!sameDirectory(p.directory, folder) || !p.valid) continue;
+            if (!sameDirectory(p.directory, folder)) continue;
+            if (!p.valid && action != RowAction::Locate) break; // a missing project can only be found again
             if (action == RowAction::Open) openProject(p);
             else if (action == RowAction::Sync) startSync(p);
             else if (action == RowAction::Share) {
@@ -981,6 +932,8 @@ void App::projectsTab() {
                     runScript(tr("Upgrade"), pathJoin(engine->directory, "tools/upgrade_project.ps1"), {"-Project", p.directory});
             } else if (action == RowAction::Locate) {
                 pickFolder(4, p.directory);
+            } else if (action == RowAction::FindEngine) {
+                pickFolder(8, p.directory);
             } else if (action == RowAction::InstallEngine) {
                 if (const Release* release = Catalog::releaseFor(p, m_releases)) requestEngineInstall(*release);
             }

@@ -195,6 +195,16 @@ void App::projectList(bool busy) {
             }
             ImGui::EndDisabled();
         }
+        // The selected row opens in a tool without going through a menu (only there, so the list stays quiet)
+        if (p.valid && isSelected && canOpenWith()) {
+            right -= button + 4.0f * dpi;
+            ImGui::SetCursorScreenPos(ImVec2(right, rowPos.y + (rowHeight - button) * 0.5f));
+            if (iconButton(kIconTools, tr("Open with Tool"))) ImGui::OpenPopup("##openwith");
+            if (ImGui::BeginPopup("##openwith")) {
+                openWithItems(p, busy);
+                ImGui::EndPopup();
+            }
+        }
         const char* actionGlyph = nullptr;
         std::string actionLabel;
         RowAction action = RowAction::Open;
@@ -210,6 +220,11 @@ void App::projectList(bool busy) {
                 actionLabel = trf("Install Engine %s", release->version.c_str());
                 action = RowAction::InstallEngine;
                 state.clear();
+            } else { // nothing to download: the engine may be on this computer, only not in the list
+                actionGlyph = kIconFolder;
+                actionLabel = tr("Find Engine...");
+                action = RowAction::FindEngine;
+                actionTip = tr("Pick the engine's folder. The project's mealkit.project then points to it.");
             }
         } else if (engine && m_catalog.needsUpgrade(p)) {
             actionGlyph = kIconUp;
@@ -320,17 +335,8 @@ void App::projectList(bool busy) {
                 ImGui::SetTooltip("%s", p.valid ? tr("Move Folder...") : tr("Find Folder..."));
             }
         }
-        draw->PushClipRect(ImVec2(textX, rowPos.y), ImVec2(textRight, rowPos.y + rowHeight), true);
-        if (!renaming) {
-            theme::FontScope font(nameSize, true);
-            draw->AddText(ImVec2(textX, rowPos.y + rowHeight * 0.5f - ImGui::GetTextLineHeight() - 2.0f * dpi),
-                          ImGui::GetColorU32(p.valid ? theme::gray(12) : theme::gray(11)), name.c_str());
-        }
-        {
-            theme::FontScope font(pathSize);
-            draw->AddText(ImVec2(textX, rowPos.y + rowHeight * 0.5f + 4.0f * dpi), ImGui::GetColorU32(theme::gray(11)), p.directory.c_str());
-        }
-        draw->PopClipRect();
+        mkkit::rowText(*draw, ImVec2(textX, rowPos.y), ImVec2(textRight, rowPos.y + rowHeight),
+                       {.name = renaming ? std::string() : name, .detail = p.directory, .large = true, .dim = !p.valid});
 
         ImGui::SetCursorScreenPos(after);
         ImGui::Dummy(ImVec2(0, 2.0f * dpi));
