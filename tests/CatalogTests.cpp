@@ -434,7 +434,9 @@ std::string gitOut(const fs::path& dir, const std::vector<std::string>& args) {
 
 std::string readText(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), {});
+    std::string text(std::istreambuf_iterator<char>(in), {});
+    std::erase(text, '\r'); // Git for Windows checks text files out with CRLF (core.autocrlf)
+    return text;
 }
 
 void testShare(const fs::path& root) {
