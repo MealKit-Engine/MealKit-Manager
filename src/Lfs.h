@@ -1,6 +1,6 @@
 #pragma once
 
-// Git LFS for a game repository (engine notes/COLLABORATION_PROPOSAL, asset locks): big binary assets go through LFS, and a file two people
+// Git LFS for a game repository (engine notes/archive/COLLABORATION_PROPOSAL, asset locks): big binary assets go through LFS, and a file two people
 // can't merge is locked while one of them edits it. No window, no SDL: git runs through the same Runner the sync uses.
 #include "Sync.h"
 

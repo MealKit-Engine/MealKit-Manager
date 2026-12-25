@@ -1,4 +1,4 @@
-// Manager window: [Sync] of a project (docs: engine notes/COLLABORATION_PROPOSAL "Sync") and its conflict choice dialog.
+// Manager window: [Sync] of a project (docs: engine notes/archive/COLLABORATION_PROPOSAL "Sync") and its conflict choice dialog.
 // The sync itself runs as a job of its own process (MealKitManager --sync, main.cpp): the status bar, the busy state and the output
 // view of every other job come with it. This file starts it, reads its SYNC lines (Sync.h) and asks which file to keep when both sides changed one.
 #include "AppShared.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-// Game sync: one action that brings a designer's PC and the shared git repository level (engine notes/COLLABORATION_PROPOSAL "Sync").
+// Game sync: one action that brings a designer's PC and the shared git repository level (engine notes/archive/COLLABORATION_PROPOSAL "Sync").
 //   1. commit my changes   2. fetch and merge what others pushed   3. install the engine version the game asks for
 //   4. build the game code   5. push
 // A text or binary file both sides changed stops the sync with the list of files ("mine" or "received" per file, resolve()).

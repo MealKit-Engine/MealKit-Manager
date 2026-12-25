@@ -145,7 +145,7 @@ int installCommand(const std::string& version, const std::string& tool) {
 }
 
 // --get: clones a game repository (the same as the screen's [Get Game]) into <location>/<repository name>, adds it to the project list, and installs
-// the engine version its mealkit.project asks for when this PC doesn't have exactly that one (collaboration design: notes/COLLABORATION_PROPOSAL)
+// the engine version its mealkit.project asks for when this PC doesn't have exactly that one (collaboration design: notes/archive/COLLABORATION_PROPOSAL)
 // --login: sign in to GitHub for git (install.ps1 login); the credential stays with git's own helper, the Manager never sees it
 // --logout: sign out of GitHub for git (install.ps1 logout)
 int logoutCommand() {
