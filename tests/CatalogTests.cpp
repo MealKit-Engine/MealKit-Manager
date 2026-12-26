@@ -134,7 +134,7 @@ void testCatalog(const fs::path& root) {
         CHECK(catalog.engines()[1].version == "0.5.2");
     }
     // An engine from before build/<os>/ has its editor in build/Editor/bin
-    write(engine2 / "build" / "Editor" / "bin" / (std::string("MealKitEditor") + mkmanager::kExeSuffix), "");
+    write(engine2 / "build" / "Editor" / "bin" / (std::string("MkEditor") + mkmanager::kExeSuffix), "");
     catalog.load();
     if (catalog.engines().size() == 2) CHECK(!catalog.engines()[0].editorExe.empty());
 }
@@ -693,7 +693,7 @@ void testDesktopEntries(const fs::path& root) {
     write(mgrDir / "MkManager.png", "png");
     write(engDir / "VERSION", "0.9.0\n");
     write(engDir / "tools/new_project.ps1", "");
-    write(engDir / "engine/res/MkEditor.png", "png");
+    write(engDir / "editor/res/MkEditor.png", "png");
     write(editorExe, "");
     write(toolDir / "mealkit-tool.txt", "@format tool 1\nname MkAudio\nversion 0.1.0\nexe MkAudio\nprotocol 1\nsummary Audio tool\n");
     write(toolDir / "MkAudio", "");
@@ -705,15 +705,6 @@ void testDesktopEntries(const fs::path& root) {
     setenv("MEALKIT_USER_DIR", str(userDir).c_str(), 1);
     Catalog c;
     c.load(str(engDir));
-    // Entries under the names before MkManager and MkEditor are taken over; an editor.sh launcher keeps its actions
-    write(appsDir / "mealkit-manager.desktop", "[Desktop Entry]\nName=MealKit Manager\n");
-    write(appsDir / "mealkit-editor.desktop", "[Desktop Entry]\nName=MealKit Editor\nExec=\"" + str(engDir / "editor.sh") + "\"\nPath=" + str(engDir) +
-                                                  "\nStartupWMClass=MealKitEditor\nActions=sample;\n");
-    CHECK(syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir)));
-    CHECK(!fs::exists(appsDir / "mealkit-manager.desktop") && !fs::exists(appsDir / "mealkit-editor.desktop"));
-    const std::string taken = readText(appsDir / "mealkit-mkeditor.desktop");
-    CHECK(taken.find("Name=MkEditor\n") != std::string::npos && taken.find("StartupWMClass=MkEditor\n") != std::string::npos && taken.find("Actions=sample;") != std::string::npos);
-    fs::remove_all(appsDir);
     CHECK(syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir)));
     CHECK(!syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir))); // second call is a no-op when unchanged
 
@@ -723,7 +714,7 @@ void testDesktopEntries(const fs::path& root) {
 
     const std::string edDesktop = readText(appsDir / "mealkit-mkeditor.desktop");
     CHECK(edDesktop.find("StartupWMClass=MkEditor") != std::string::npos);
-    CHECK(edDesktop.find("Icon=" + str(engDir / "engine/res/MkEditor.png")) != std::string::npos);
+    CHECK(edDesktop.find("Icon=" + str(engDir / "editor/res/MkEditor.png")) != std::string::npos);
 
     const std::string toolDesktop = readText(appsDir / "mealkit-mkaudio.desktop");
     CHECK(toolDesktop.find("StartupWMClass=MkAudio") != std::string::npos);

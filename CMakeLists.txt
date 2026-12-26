@@ -4,7 +4,7 @@
 #   cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/linux && ctest --test-dir build/linux   (build/<os>: windows, linux, macos)
 #   cmake --install build --prefix "%LOCALAPPDATA%\MealKit\manager"   (the editor launches this when opened without a project)
 cmake_minimum_required(VERSION 3.25)
-project(MkManager VERSION 0.8.0 LANGUAGES C CXX)
+project(MkManager VERSION 0.9.0 LANGUAGES C CXX)
 
 # SDL3 (static, without tests/examples)
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)

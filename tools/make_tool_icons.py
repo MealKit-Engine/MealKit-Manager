@@ -14,7 +14,7 @@ import sys
 
 TOOLS = ["MkEditor", "MkAudio", "MkUI", "MkRender", "MkQA", "MkFx"]  # Tools page order (App.cpp)
 SIZE = 128
-EDITOR_ICO = "../MealKit/engine/res/MkEditor.ico"  # the editor lives in the engine repo, beside tools/
+EDITOR_ICO = "../MealKit/editor/res/MkEditor.ico"  # the editor lives in the engine repo, beside tools/
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKSPACE = os.path.dirname(HERE)

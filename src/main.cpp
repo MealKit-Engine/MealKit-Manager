@@ -331,30 +331,7 @@ void removeOldExe() {
     const char* base = SDL_GetBasePath();
     if (!base) return;
     std::error_code ec;
-    for (const char* name : {mkcontract::kManagerExe, mkcontract::kOldManagerExe})
-        std::filesystem::remove(mkcontract::pathOf(mkcontract::joinPath(base, std::string(name) + ".old" + mkmanager::kExeSuffix)), ec);
-}
-
-// Started as MealKitManager, its name before 0.8: an update from an older version put this exe there, or an older engine started the
-// stand-in. Gives the installed copy its new name and shortcuts when it has none yet (install.ps1 rename), starts it with the same
-// arguments and quits. Returns -1 when there is nothing to hand over
-int handOverFromOldName(int argc, char** argv) {
-    const char* base = SDL_GetBasePath();
-    const std::string folder = mkcontract::joinPath(mkmanager::userDirectory(), "manager");
-    if (!base || !mkcontract::sameDirectory(base, folder)) return -1;
-    if (mkcontract::pathOf(argv[0]).stem() != mkcontract::kOldManagerExe) return -1;
-    const std::string exe = mkcontract::joinPath(folder, std::string(mkcontract::kManagerExe) + mkmanager::kExeSuffix);
-    if (!mkcontract::pathExists(exe)) {
-        mkmanager::Job job;
-        job.start("rename", mkmanager::powershellArgs(mkcontract::joinPath(folder, "install.ps1"), {"rename", "-To", folder}));
-        while (!job.takeFinished()) SDL_Delay(50);
-        std::printf("%s", job.output().c_str());
-        if (job.exitCode() != 0) return -1; // it still works under the old name
-    }
-    std::vector<std::string> args = {exe};
-    args.insert(args.end(), argv + 1, argv + argc);
-    std::string error;
-    return mkmanager::launchDetached(args, error) ? 0 : -1;
+    std::filesystem::remove(mkcontract::pathOf(mkcontract::joinPath(base, std::string(mkcontract::kManagerExe) + ".old" + mkmanager::kExeSuffix)), ec);
 }
 
 // --uninstall (Windows "Installed apps" runs it): asks, then a detached install.ps1 uninstall waits for this process to quit and removes
@@ -528,7 +505,6 @@ int main(int argc, char** argv) {
     if (common.frames == 0 && !list && newName.empty() && open.empty() && getAddress.empty()) {
         const int setup = setupFromPackage(!noLaunch);
         if (setup >= 0) return setup;
-        if (const int handed = noLaunch ? -1 : handOverFromOldName(argc, argv); handed >= 0) return handed;
     }
     if (list || !newName.empty() || !open.empty() || !getAddress.empty()) { // windowless commands
         if (!engine.empty()) {

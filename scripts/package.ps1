@@ -21,7 +21,6 @@ $stage = Join-Path $Out "mkmanager-$version"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $exe $stage
-Copy-Item $exe (Join-Path $stage ((Split-Path $exe -Leaf) -replace '^MkManager', 'MealKitManager')) # a Manager before 0.8 updates itself with the file of its own name; that copy then takes the new one (main.cpp)
 Copy-Item (Join-Path $repo "third_party/fluent-icons/FluentSystemIcons-Regular.ttf") $stage # the icon font is loaded from beside the exe
 foreach ($font in "Pretendard-Regular.ttf", "Pretendard-SemiBold.ttf") { Copy-Item (Join-Path $repo "third_party/pretendard/$font") $stage } # the UI font, too
 Copy-Item (Join-Path $repo "third_party/pretendard/LICENSE") (Join-Path $stage "Pretendard-OFL.txt")

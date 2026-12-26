@@ -96,25 +96,6 @@ bool isEditorScriptEntryValid(const std::string& text) {
     return !mkcontract::engineEditor(dir).empty();
 }
 
-// Entries from before the programs were called MkManager and MkEditor. An editor.sh launcher keeps its project actions
-bool takeOverOldEntries(const std::string& appsDir) {
-    bool changed = false;
-    std::error_code ec;
-    changed |= std::filesystem::remove(mkcontract::pathOf(mkcontract::joinPath(appsDir, "mealkit-manager.desktop")), ec);
-    const std::string old = mkcontract::joinPath(appsDir, "mealkit-editor.desktop");
-    const std::string now = mkcontract::joinPath(appsDir, "mealkit-mkeditor.desktop");
-    std::string text;
-    if (mkcontract::readFile(old, text) && isEditorScriptEntryValid(text) && !mkcontract::pathExists(now)) {
-        const auto replace = [&](const std::string& from, const std::string& to) {
-            for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) text.replace(at, from.size(), to);
-        };
-        replace("MealKit Editor", "MkEditor");
-        replace("MealKitEditor", "MkEditor");
-        if (!mkcontract::writeFile(now, text)) return changed;
-    }
-    changed |= std::filesystem::remove(mkcontract::pathOf(old), ec);
-    return changed;
-}
 #endif
 
 } // namespace
@@ -148,16 +129,16 @@ bool syncLinuxDesktopEntries(const Catalog& catalog, const std::string& selfExeP
     const std::string appsDir = applicationsDir.empty() ? desktopApplicationsFolder() : applicationsDir;
     if (appsDir.empty()) return false;
 
-    bool changed = takeOverOldEntries(appsDir);
+    bool changed = false;
 
-    // 1. MkManager (skip when running from a system package that already installs /usr/share/applications/mealkit-manager.desktop)
+    // 1. MkManager (skip when running from a system package that already installs /usr/share/applications/mealkit-mkmanager.desktop)
     if (!selfExePath.empty() && mkcontract::pathExists(selfExePath)) {
         const std::filesystem::path exePath = mkcontract::pathOf(selfExePath);
         const std::string exeDir = mkcontract::utf8Of(exePath.parent_path());
         const std::string icon = mkcontract::joinPath(exeDir, "MkManager.png");
         const bool systemPackage =
             (selfExePath.rfind("/opt/", 0) == 0 || selfExePath.rfind("/usr/", 0) == 0) &&
-            mkcontract::pathExists("/usr/share/applications/mealkit-manager.desktop");
+            mkcontract::pathExists("/usr/share/applications/mealkit-mkmanager.desktop");
         if (!systemPackage && mkcontract::pathExists(icon)) {
             const std::string text = formatDesktopEntry({
                 .name = "MkManager",
@@ -174,8 +155,7 @@ bool syncLinuxDesktopEntries(const Catalog& catalog, const std::string& selfExeP
     // 2. MkEditor (preserve a valid editor.sh launcher if the user installed one with project actions)
     for (const Engine& e : catalog.engines()) {
         if (e.editorExe.empty() || !mkcontract::pathExists(e.editorExe)) continue;
-        std::string icon = mkcontract::joinPath(e.directory, "engine/res/MkEditor.png");
-        if (!mkcontract::pathExists(icon)) icon = mkcontract::joinPath(e.directory, "engine/res/MealKitEditor.png"); // an older engine
+        const std::string icon = mkcontract::joinPath(e.directory, "editor/res/MkEditor.png");
         if (!mkcontract::pathExists(icon)) continue;
         const std::string entryPath = mkcontract::joinPath(appsDir, "mealkit-mkeditor.desktop");
         std::string existing;
