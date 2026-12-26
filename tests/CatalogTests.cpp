@@ -2,6 +2,7 @@
 //   mkmanager_tests   PASS or FAILED at the end
 #include "Catalog.h"
 #include "DesktopEntries.h"
+#include "Job.h"
 #include "Strings.h"
 #include "History.h"
 #include "Share.h"
@@ -744,6 +745,20 @@ void testDesktopEntries(const fs::path& root) {
 #endif
 }
 
+// A failed script has to be seen as failed
+void testRunProcess() {
+#ifdef _WIN32
+    const std::vector<std::string> shell = {"cmd.exe", "/c"};
+#else
+    const std::vector<std::string> shell = {"sh", "-c"};
+#endif
+    const auto run = [&](const char* command, std::string& output) { return runProcess({shell[0], shell[1], command}, output); };
+    std::string output;
+    CHECK(run("echo hello", output) == 0 && output.find("hello") != std::string::npos);
+    CHECK(run("exit 3", output) == 3);
+    CHECK(runProcess({"no-such-program-here"}, output) != 0 && output.find("Cannot start") != std::string::npos);
+}
+
 int main() {
     const fs::path root = fs::temp_directory_path() / "mkmanager_tests";
     std::error_code ec;
@@ -763,6 +778,7 @@ int main() {
     testShare(root / "share");
     testLfs();
     testDesktopEntries(root / "desktop");
+    testRunProcess();
     fs::remove_all(root, ec);
     std::printf(g_failures ? "FAILED (%d)\n" : "PASS\n", g_failures);
     return g_failures ? 1 : 0;

@@ -56,7 +56,7 @@ int runProcess(const std::vector<std::string>& args, std::string& output) {
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
 #ifdef _WIN32
-    // Without a console window. Windows only: elsewhere SDL can't read a background process's exit code (always 0)
+    // Without a console window. Windows only: elsewhere SDL can't read a background process's exit code
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
 #endif
     SDL_Process* process = SDL_CreateProcessWithProperties(props);
@@ -67,10 +67,11 @@ int runProcess(const std::vector<std::string>& args, std::string& output) {
     }
     size_t size = 0;
     int code = 0;
-    if (char* text = static_cast<char*>(SDL_ReadProcess(process, &size, &code))) {
+    if (char* text = static_cast<char*>(SDL_ReadProcess(process, &size, nullptr))) {
         output.assign(text, size);
         SDL_free(text);
     }
+    SDL_WaitProcess(process, true, &code); // after the read: for a background process SDL gives 0 to the wait that sees the end, and the real code to the next one
     SDL_DestroyProcess(process);
     return code;
 }
