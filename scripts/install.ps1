@@ -37,7 +37,7 @@
 #   install.ps1 uninstall -To <folder> [-WaitPid <pid>]                    → waits for that process to quit, removes the shortcuts, the uninstall entry
 #                                                                            and To. Engines, tools and the user lists stay.
 # MEALKIT_SHORTCUT_DIR puts both shortcuts in that folder instead, MEALKIT_UNINSTALL_KEY renames the uninstall entry (tests).
-# The index is engine tools\release_index.ps1's format 1. url may be http(s), file:/// or a plain path (local tests).
+# The index is engine tools\release_index.ps1's format 1. url may be https, file:/// or a plain path (local tests); http only on this PC.
 param(
     [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "language", "removelanguage", "self", "rename", "shortcuts", "check", "setup", "login", "logout", "avatar", "update", "uninstall")][string]$Command,
     [string]$Name = "",
@@ -72,7 +72,14 @@ function Local-Path([string]$location) {
 function Fetch([string]$location, [string]$destination) {
     $local = Local-Path $location
     if ($local) { Copy-Item -LiteralPath $local -Destination $destination -Force }
+    # Plain http can be changed on the way, and the index is what the SHA-256 of every download comes from. This PC (a test server) is fine
+    elseif ($location -match '^http://' -and -not ([Uri]$location).IsLoopback) { throw "$location is not https" }
     else { Invoke-WebRequest -Uri $location -OutFile $destination -UseBasicParsing }
+}
+
+# A name or version becomes a folder under -Root, and removing or updating deletes that folder: nothing that leads out of it
+function Check-Folder-Name([string]$name) {
+    if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or $name -match '\.\.' -or $name.EndsWith(".")) { Fail "'$name' can't be a folder name." }
 }
 
 # Linux: the application menu entry (~/.local/share/applications/mealkit-mkmanager.desktop, Icon= MkManager.png beside the exe); no desktop shortcut, no uninstall registry
@@ -240,6 +247,7 @@ if ($Command -eq "removelanguage") {
 }
 if ($Command -eq "removetool") {
     if (-not $Name -or -not $Root) { Fail "removetool needs -Name and -Root" }
+    Check-Folder-Name $Name
     $target = Join-Path $Root $Name
     if (-not (Test-Path (Join-Path $target "mealkit-tool.txt"))) { Fail "$target is not an installed tool." }
     $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
@@ -446,6 +454,7 @@ try {
     $mgr = @($data.manager) | Where-Object { $_ -and (PlatformOf $_) -eq $platform } | Select-Object -First 1 # one entry, or one per platform
     if ($Command -eq "tool") {
         if (-not $Name -or -not $Root) { Fail "tool needs -Name and -Root" }
+        Check-Folder-Name $Name
         $entry = @($data.tools) | Where-Object { $_ -and $_.name -eq $Name -and (PlatformOf $_) -eq $platform } | Select-Object -First 1
         if (-not $entry) { Fail "Tool $Name is not in the release index for $platform." }
         $target = Join-Path $Root $Name
@@ -538,6 +547,7 @@ try {
     }
 
     if (-not $Version -or -not $Root) { Fail "engine needs -Version and -Root" }
+    Check-Folder-Name $Version
     $entry = $engines | Where-Object { $_.version -eq $Version -and (PlatformOf $_) -eq $platform } | Select-Object -First 1
     if (-not $entry) { Fail "Engine $Version is not in the release index for $platform." }
     $target = Join-Path $Root $Version
