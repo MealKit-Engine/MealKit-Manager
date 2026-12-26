@@ -40,7 +40,7 @@ std::string githubRepoUrl(const std::string& remote);
 // "Some name!" -> "some-name": a branch name part
 std::string branchSlug(const std::string& text);
 
-// What the share command prints for a caller in another process (MealKitManager --share / --back-to-main):
+// What the share command prints for a caller in another process (MkManager --share / --back-to-main):
 //   SHARE <ok|failed|login-needed> branch=<b>   then PR <url> (opened) or LINK <url>, and DETAIL <text>
 std::string formatShare(const ShareResult& result);
 ShareResult parseShare(const std::string& output);

@@ -74,7 +74,7 @@ private:
     int m_received = 0;
 };
 
-// What a sync prints for a caller in another process (MealKitManager --sync, the screen's Sync): a first line
+// What a sync prints for a caller in another process (MkManager --sync, the screen's Sync): a first line
 //   SYNC <done|conflicts|build-failed|offline|push-failed|failed> received=<n> sent=<n>
 // then CONFLICT <file> lines and a DETAIL <reason> line, then the log
 std::string formatSyncResult(const SyncResult& result);

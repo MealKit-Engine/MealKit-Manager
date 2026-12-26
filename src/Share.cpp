@@ -73,7 +73,7 @@ bool Share::commitPending(std::string& detail) {
         return false;
     }
     if (trimmedText(out).empty()) return true;
-    if (git({"add", "-A"}, out) != 0 || git({"commit", "-q", "-m", "Sync: changes from MealKit Manager"}, out) != 0) {
+    if (git({"add", "-A"}, out) != 0 || git({"commit", "-q", "-m", "Sync: changes from MkManager"}, out) != 0) {
         detail = trimmedText(out);
         return false;
     }
@@ -127,7 +127,7 @@ ShareResult Share::share(const std::string& title) {
         r.opened = true;
     } else {
         std::string created;
-        std::vector<std::string> args = {"gh", "pr", "create", "--base", main, "--head", branch, "--title", prTitle, "--body", "Shared from MealKit Manager."};
+        std::vector<std::string> args = {"gh", "pr", "create", "--base", main, "--head", branch, "--title", prTitle, "--body", "Shared from MkManager."};
         if (!repo.empty()) args.insert(args.end(), {"--repo", repo.substr(19)});
         if (m_run(args, created) == 0) {
             r.url = urlIn(created);

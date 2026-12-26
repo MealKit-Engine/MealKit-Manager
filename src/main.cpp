@@ -1,15 +1,15 @@
-// MealKit Manager executable: SDL3 window + SDL_Renderer + Dear ImGui (same framework as the MkAudio tool). The actual screen is App.
-//   MealKitManager [--engine <engine folder>] [--lang ko|en] [--frames N --capture <png>]   (--new-dialog: open [New Project], --settings / --engines: open Settings at General / Engines, --tools: start on the Tools page)
-//   MealKitManager --list      prints project/engine/tool lists without a window (for tests/scripts)
-//   MealKitManager [--engine <engine>] --new <name> --path <location> [--template arena|empty|empty2d|coop|<sample repo address or folder>] [--modules a,b]   new project without a window (same script as the screen's [New Project])
-//   MealKitManager --get <git address> [--path <location>]       clones a game, adds it to the list and installs the engine version it needs
-//   MealKitManager --sync <project folder> [--mine <file>]... [--received <file>]...   commit my changes, receive, build, push (prints SYNC lines, exit code: Sync.h);
+// MkManager executable: SDL3 window + SDL_Renderer + Dear ImGui (same framework as the MkAudio tool). The actual screen is App.
+//   MkManager [--engine <engine folder>] [--lang ko|en] [--frames N --capture <png>]   (--new-dialog: open [New Project], --settings / --engines: open Settings at General / Engines, --tools: start on the Tools page)
+//   MkManager --list      prints project/engine/tool lists without a window (for tests/scripts)
+//   MkManager [--engine <engine>] --new <name> --path <location> [--template arena|empty|empty2d|coop|<sample repo address or folder>] [--modules a,b]   new project without a window (same script as the screen's [New Project])
+//   MkManager --get <git address> [--path <location>]       clones a game, adds it to the list and installs the engine version it needs
+//   MkManager --sync <project folder> [--mine <file>]... [--received <file>]...   commit my changes, receive, build, push (prints SYNC lines, exit code: Sync.h);
 //                  after "conflicts" run it again with a choice per listed file;   --sync-abort <project folder>   gives up an open merge
-//   MealKitManager --open <project folder>                         opens that project in its engine's editor without a window
-//   MealKitManager --releases | --install-engine <version> | --install-tool <name>   the release index (MEALKIT_RELEASE_INDEX) / install from it
+//   MkManager --open <project folder>                         opens that project in its engine's editor without a window
+//   MkManager --releases | --install-engine <version> | --install-tool <name>   the release index (MEALKIT_RELEASE_INDEX) / install from it
 //   (run from a downloaded package, with SETUP beside the exe)          installs itself with shortcuts and starts the installed copy (--no-launch: doesn't start it)
-//   MealKitManager --uninstall [--yes]                                 remove the installed Manager, its shortcuts and its Installed apps entry
-//   MealKitManager --version
+//   MkManager --uninstall [--yes]                                 remove the installed Manager, its shortcuts and its Installed apps entry
+//   MkManager --version
 #include "App.h"
 #include "AppShared.h"
 #include "History.h"
@@ -21,6 +21,7 @@
 #include "SyncGlue.h"
 
 #include <mkcontract/Files.h>
+#include <mkcontract/Project.h>
 #include <mkcontract/User.h>
 
 
@@ -35,6 +36,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 #if defined(_WIN32)
 #include <process.h> // _getpid (--uninstall)
 #else
@@ -312,24 +314,47 @@ int setupFromPackage(bool launch) {
     while (!job.takeFinished()) SDL_Delay(50);
     std::printf("%s", job.output().c_str());
     if (job.exitCode() != 0) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MealKit Manager", ("Installing MealKit Manager failed.\n\n" + job.output()).c_str(), nullptr);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MkManager", ("Installing MkManager failed.\n\n" + job.output()).c_str(), nullptr);
         return 1;
     }
     if (!launch) return 0;
     std::string error;
-    if (!mkmanager::launchDetached({mkcontract::joinPath(to, std::string("MealKitManager") + mkmanager::kExeSuffix)}, error)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MealKit Manager", ("Cannot start the installed MealKit Manager: " + error).c_str(), nullptr);
+    if (!mkmanager::launchDetached({mkcontract::joinPath(to, std::string("MkManager") + mkmanager::kExeSuffix)}, error)) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MkManager", ("Cannot start the installed MkManager: " + error).c_str(), nullptr);
         return 1;
     }
     return 0;
 }
 
-// An update renames the running exe to MealKitManager.old.exe (MealKitManager.old on Linux; install.ps1 update); the next start deletes it
+// An update renames the running exe to MkManager.old.exe (MkManager.old on Linux; install.ps1 update); the next start deletes it
 void removeOldExe() {
     const char* base = SDL_GetBasePath();
     if (!base) return;
     std::error_code ec;
-    std::filesystem::remove(mkcontract::pathOf(mkcontract::joinPath(base, std::string("MealKitManager.old") + (*mkmanager::kExeSuffix ? ".exe" : ""))), ec);
+    for (const char* name : {mkcontract::kManagerExe, mkcontract::kOldManagerExe})
+        std::filesystem::remove(mkcontract::pathOf(mkcontract::joinPath(base, std::string(name) + ".old" + mkmanager::kExeSuffix)), ec);
+}
+
+// Started as MealKitManager, its name before 0.8: an update from an older version put this exe there, or an older engine started the
+// stand-in. Gives the installed copy its new name and shortcuts when it has none yet (install.ps1 rename), starts it with the same
+// arguments and quits. Returns -1 when there is nothing to hand over
+int handOverFromOldName(int argc, char** argv) {
+    const char* base = SDL_GetBasePath();
+    const std::string folder = mkcontract::joinPath(mkmanager::userDirectory(), "manager");
+    if (!base || !mkcontract::sameDirectory(base, folder)) return -1;
+    if (mkcontract::pathOf(argv[0]).stem() != mkcontract::kOldManagerExe) return -1;
+    const std::string exe = mkcontract::joinPath(folder, std::string(mkcontract::kManagerExe) + mkmanager::kExeSuffix);
+    if (!mkcontract::pathExists(exe)) {
+        mkmanager::Job job;
+        job.start("rename", mkmanager::powershellArgs(mkcontract::joinPath(folder, "install.ps1"), {"rename", "-To", folder}));
+        while (!job.takeFinished()) SDL_Delay(50);
+        std::printf("%s", job.output().c_str());
+        if (job.exitCode() != 0) return -1; // it still works under the old name
+    }
+    std::vector<std::string> args = {exe};
+    args.insert(args.end(), argv + 1, argv + argc);
+    std::string error;
+    return mkmanager::launchDetached(args, error) ? 0 : -1;
 }
 
 // --uninstall (Windows "Installed apps" runs it): asks, then a detached install.ps1 uninstall waits for this process to quit and removes
@@ -339,9 +364,9 @@ int uninstallManager(bool assumeYes) {
     if (!assumeYes) {
         const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Uninstall"},
                                                     {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}};
-        const std::string text = "Remove MealKit Manager, its shortcuts and " + to +
+        const std::string text = "Remove MkManager, its shortcuts and " + to +
                                  "?\n\nInstalled engines, tools and your projects are kept (" + mkmanager::userDirectory() + ").";
-        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_WARNING, nullptr, "MealKit Manager", text.c_str(), 2, buttons, nullptr};
+        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_WARNING, nullptr, "MkManager", text.c_str(), 2, buttons, nullptr};
         int pressed = 0;
         if (!SDL_ShowMessageBox(&box, &pressed) || pressed != 1) return 1;
     }
@@ -486,7 +511,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--install-engine") == 0 && i + 1 < argc) installVersion = argv[++i];
         else if (std::strcmp(argv[i], "--install-tool") == 0 && i + 1 < argc) installTool = argv[++i];
         else if (std::strcmp(argv[i], "--version") == 0) {
-            std::printf("MealKit Manager %s\n", MKMANAGER_VERSION);
+            std::printf("MkManager %s\n", MKMANAGER_VERSION);
             return 0;
         }
     }
@@ -503,6 +528,7 @@ int main(int argc, char** argv) {
     if (common.frames == 0 && !list && newName.empty() && open.empty() && getAddress.empty()) {
         const int setup = setupFromPackage(!noLaunch);
         if (setup >= 0) return setup;
+        if (const int handed = noLaunch ? -1 : handOverFromOldName(argc, argv); handed >= 0) return handed;
     }
     if (list || !newName.empty() || !open.empty() || !getAddress.empty()) { // windowless commands
         if (!engine.empty()) {
@@ -537,7 +563,7 @@ int main(int argc, char** argv) {
         app.iconFont = host.iconFont;
         app.renderer = host.renderer;
         app.syncDesktopEntries = !automated && !std::getenv("MEALKIT_USER_DIR");
-        app.init(engine, common.userDir("MealKit Manager"));
+        app.init(engine, common.userDir("MealKit Manager")); // the settings folder keeps its first name
         app.shell().commandLine(common.commands, common.palette ? common.palette->c_str() : nullptr);
         if (!common.lang.empty()) mkmanager::setLanguage(common.lang);
         if (enginesTab) app.showEngines();
@@ -572,6 +598,6 @@ int main(int argc, char** argv) {
         if (!automated) savePlacement(app.window, normal);
     };
     // One window: there is no layout to save
-    return mkkit::runSdlApp({.title = "MealKit Manager", .width = 1100, .height = 680, .screen = mkkit::Screen::Occasional,
+    return mkkit::runSdlApp({.title = "MkManager", .width = 1100, .height = 680, .screen = mkkit::Screen::Occasional,
                              .iconPng = mkmanager::kManagerLogoPng, .iconPngSize = sizeof(mkmanager::kManagerLogoPng)}, common, hooks);
 }

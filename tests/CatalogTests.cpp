@@ -1,4 +1,4 @@
-// MealKit Manager tests (without a window): creates a fake user folder/engine/projects/tools and checks what Catalog reads.
+// MkManager tests (without a window): creates a fake user folder/engine/projects/tools and checks what Catalog reads.
 //   mkmanager_tests   PASS or FAILED at the end
 #include "Catalog.h"
 #include "DesktopEntries.h"
@@ -57,7 +57,7 @@ void testCatalog(const fs::path& root) {
     // Engine: VERSION + new_project.ps1 + a built editor. Its sample inside the repo is a project too (no engine line)
     write(engine / "VERSION", "0.5.2\n");
     write(engine / "tools" / "new_project.ps1", "#\n");
-    write(engine / "build" / mkmanager::kBuildOs / "Editor" / "bin" / (std::string("MealKitEditor") + mkmanager::kExeSuffix), "");
+    write(engine / "build" / mkmanager::kBuildOs / "Editor" / "bin" / (std::string("MkEditor") + mkmanager::kExeSuffix), "");
     write(engine / "samples" / "sandbox" / "mealkit.project", "# comment\n@format project 1\nname sandbox\n");
     write(game / "mealkit.project", "\xEF\xBB\xBF# MealKit project\n@format project 1\nname Game\nengine " + str(engine) +
                                         "\nengineVersion 0.5.2\ncreated 2026-10-01\n");
@@ -683,16 +683,16 @@ void testDesktopEntries(const fs::path& root) {
 #if defined(__linux__)
     const fs::path userDir = root / "user";
     const fs::path mgrDir = root / "manager";
-    const fs::path mgrExe = mgrDir / "MealKitManager";
+    const fs::path mgrExe = mgrDir / "MkManager";
     const fs::path engDir = root / "engine";
-    const fs::path editorExe = engDir / "build/linux/Editor/bin/MealKitEditor";
+    const fs::path editorExe = engDir / "build/linux/Editor/bin/MkEditor";
     const fs::path toolDir = userDir / "tools/MkAudio";
     const fs::path appsDir = root / "applications";
     write(mgrExe, "");
-    write(mgrDir / "MealKitManager.png", "png");
+    write(mgrDir / "MkManager.png", "png");
     write(engDir / "VERSION", "0.9.0\n");
     write(engDir / "tools/new_project.ps1", "");
-    write(engDir / "engine/res/MealKitEditor.png", "png");
+    write(engDir / "engine/res/MkEditor.png", "png");
     write(editorExe, "");
     write(toolDir / "mealkit-tool.txt", "@format tool 1\nname MkAudio\nversion 0.1.0\nexe MkAudio\nprotocol 1\nsummary Audio tool\n");
     write(toolDir / "MkAudio", "");
@@ -704,16 +704,25 @@ void testDesktopEntries(const fs::path& root) {
     setenv("MEALKIT_USER_DIR", str(userDir).c_str(), 1);
     Catalog c;
     c.load(str(engDir));
+    // Entries under the names before MkManager and MkEditor are taken over; an editor.sh launcher keeps its actions
+    write(appsDir / "mealkit-manager.desktop", "[Desktop Entry]\nName=MealKit Manager\n");
+    write(appsDir / "mealkit-editor.desktop", "[Desktop Entry]\nName=MealKit Editor\nExec=\"" + str(engDir / "editor.sh") + "\"\nPath=" + str(engDir) +
+                                                  "\nStartupWMClass=MealKitEditor\nActions=sample;\n");
+    CHECK(syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir)));
+    CHECK(!fs::exists(appsDir / "mealkit-manager.desktop") && !fs::exists(appsDir / "mealkit-editor.desktop"));
+    const std::string taken = readText(appsDir / "mealkit-mkeditor.desktop");
+    CHECK(taken.find("Name=MkEditor\n") != std::string::npos && taken.find("StartupWMClass=MkEditor\n") != std::string::npos && taken.find("Actions=sample;") != std::string::npos);
+    fs::remove_all(appsDir);
     CHECK(syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir)));
     CHECK(!syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir))); // second call is a no-op when unchanged
 
-    const std::string mgrDesktop = readText(appsDir / "mealkit-manager.desktop");
-    CHECK(mgrDesktop.find("StartupWMClass=MealKitManager") != std::string::npos);
-    CHECK(mgrDesktop.find("Icon=" + str(mgrDir / "MealKitManager.png")) != std::string::npos);
+    const std::string mgrDesktop = readText(appsDir / "mealkit-mkmanager.desktop");
+    CHECK(mgrDesktop.find("StartupWMClass=MkManager") != std::string::npos);
+    CHECK(mgrDesktop.find("Icon=" + str(mgrDir / "MkManager.png")) != std::string::npos);
 
-    const std::string edDesktop = readText(appsDir / "mealkit-editor.desktop");
-    CHECK(edDesktop.find("StartupWMClass=MealKitEditor") != std::string::npos);
-    CHECK(edDesktop.find("Icon=" + str(engDir / "engine/res/MealKitEditor.png")) != std::string::npos);
+    const std::string edDesktop = readText(appsDir / "mealkit-mkeditor.desktop");
+    CHECK(edDesktop.find("StartupWMClass=MkEditor") != std::string::npos);
+    CHECK(edDesktop.find("Icon=" + str(engDir / "engine/res/MkEditor.png")) != std::string::npos);
 
     const std::string toolDesktop = readText(appsDir / "mealkit-mkaudio.desktop");
     CHECK(toolDesktop.find("StartupWMClass=MkAudio") != std::string::npos);
@@ -727,9 +736,9 @@ void testDesktopEntries(const fs::path& root) {
 
     // Preserves an existing valid editor.sh entry
     const std::string customEditor = "[Desktop Entry]\nExec=\"" + str(engDir / "editor.sh") + "\"\nPath=" + str(engDir) + "\n";
-    write(appsDir / "mealkit-editor.desktop", customEditor);
+    write(appsDir / "mealkit-mkeditor.desktop", customEditor);
     CHECK(!syncLinuxDesktopEntries(c, str(mgrExe), str(appsDir)));
-    CHECK(readText(appsDir / "mealkit-editor.desktop") == customEditor);
+    CHECK(readText(appsDir / "mealkit-mkeditor.desktop") == customEditor);
 #else
     (void)root;
 #endif

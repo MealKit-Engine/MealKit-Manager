@@ -2,6 +2,8 @@
 #include "AppShared.h"
 #include "ToolIcons.h"
 
+#include <mkcontract/Project.h>
+
 namespace mkmanager {
 // The MealKit tool family: always on the Tools page, so people see what the suite has before anything is installed or published.
 // Names are the manifests' names (each tool repo's tool/mealkit-tool.txt); the icons are their app icons (ToolIcons.h)
@@ -13,6 +15,7 @@ struct SuiteTool {
     size_t pngSize;
 };
 namespace {
+const SuiteTool kEditor = {"MkEditor", "Scenes, game code and play testing: the center of a project", "", kIconMkEditor, sizeof(kIconMkEditor)};
 const SuiteTool kSuiteTools[] = {
     {"MkAudio", "Sound events and mixing: how each game sound plays", ".events .wav .ogg", kIconMkAudio, sizeof(kIconMkAudio)},
     {"MkUI", "Game screens and menus: layout, styles and widgets", ".ui", kIconMkUI, sizeof(kIconMkUI)},
@@ -134,7 +137,8 @@ std::string App::toolProject() const {
 // Tools page (docs/UX_REVIEW.md 3.6): a grid of cards, the suite's tools first (always listed), then any other installed or published tool.
 // Each card: app icon, name, state, one-line summary, the file types it opens, and one state button
 void App::toolsTab() {
-    const std::vector<ToolRowView> rows = toolRows();
+    std::vector<ToolRowView> rows = toolRows();
+    rows.insert(rows.begin(), ToolRowView{.name = kEditor.name, .suite = &kEditor, .editor = true});
     const bool busy = m_job.running();
     const float dpi = ImGui::GetStyle().FontScaleDpi;
     const std::string project = toolProject();
@@ -169,7 +173,7 @@ void App::toolsTab() {
 
     // No release index yet and something isn't installed: say where a tool goes instead of leaving cards with no button
     int notInstalled = 0;
-    for (const ToolRowView& row : rows) notInstalled += row.installed ? 0 : 1;
+    for (const ToolRowView& row : rows) notInstalled += row.installed || row.editor ? 0 : 1;
     if (notInstalled > 0 && releaseIndex().empty()) {
         const ImVec2 pos = ImGui::GetCursorScreenPos();
         const float pad = 14.0f * dpi;
@@ -212,14 +216,15 @@ void App::toolsTab() {
         const float gap = 12.0f * dpi;
         const float avail = ImGui::GetContentRegionAvail().x;
         const int columns = std::clamp(static_cast<int>((avail + gap) / (400.0f * dpi + gap)), 1, 3);
-        const ImVec2 cardSize((avail - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns), 160.0f * dpi); // the suite's five tools fit the default window
+        const ImVec2 cardSize((avail - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns), 160.0f * dpi); // MkEditor and the five tools fit the default window
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         int i = 0;
         for (const ToolRowView& row : rows) {
             const int col = i % columns, line = i / columns;
             const ImVec2 pos(origin.x + static_cast<float>(col) * (cardSize.x + gap), origin.y + static_cast<float>(line) * (cardSize.y + gap));
             ImGui::PushID(row.name.c_str());
-            toolCard(row, pos, cardSize, project, projectInfo);
+            if (row.editor) editorCard(pos, cardSize, projectInfo);
+            else toolCard(row, pos, cardSize, project, projectInfo);
             ImGui::PopID();
             ++i;
         }
@@ -257,31 +262,120 @@ void App::toolsTab() {
     }
 }
 
+// MkEditor's card. The editor comes with an engine, so there is nothing to install by itself: [Open] uses the engine of the project chosen
+// above, else the newest one with a built editor; without one the button installs that engine
+void App::editorCard(ImVec2 pos, ImVec2 size, const Project* project) {
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const Engine* engine = project ? m_catalog.engineFor(*project) : nullptr;
+    if (!project)
+        for (const Engine& e : m_catalog.engines())
+            if (!e.editorExe.empty() && (!engine || versionLess(engine->version, e.version))) engine = &e;
+    const bool ready = engine && !engine->editorExe.empty();
+    const Release* release = nullptr;
+    if (!engine) {
+        if (project) release = Catalog::releaseFor(*project, m_releases);
+        else
+            for (const Release& r : m_releases)
+                if (!release || versionLess(release->version, r.version)) release = &r;
+    }
+
+    const std::string state = ready      ? trf("Engine %s", engine->version.c_str())
+                              : engine   ? trf("Engine %s has no built editor", engine->version.c_str())
+                              : release  ? trf("Comes with engine %s, not installed", release->version.c_str())
+                              : project  ? std::string(tr("This project's engine isn't on this PC"))
+                                         : std::string(tr("Comes with an engine: none is installed"));
+    const float pad = 16.0f * dpi;
+    cardFrame(pos, size, suiteIcon(kEditor), kEditor.name, state, ready ? theme::good() : theme::warning(), ready, tr(kEditor.summary));
+
+    const float button = ImGui::GetFrameHeight();
+    const float bottomY = pos.y + size.y - pad - button;
+    float right = pos.x + size.x - pad;
+    if (engine) {
+        right -= button;
+        ImGui::SetCursorScreenPos(ImVec2(right, bottomY));
+        if (iconButton(kIconMore, tr("More"))) ImGui::OpenPopup("##more");
+        if (ImGui::BeginPopup("##more")) {
+            // An editor from before the name change starts the Manager when it gets no project
+            const bool startScreen = ready && mkcontract::pathOf(engine->editorExe).stem() == mkcontract::kEditorExe;
+            if (startScreen && ImGui::MenuItem(iconLabel(kIconLaunch, tr("Open without a project")).c_str())) {
+                std::string error;
+                if (!launchDetached({engine->editorExe}, error)) setStatus(trf("Cannot start %s: %s", kEditor.name, error.c_str()), true);
+            }
+            if (ImGui::MenuItem(iconLabel(kIconFolderOpen, tr("Show Folder")).c_str())) SDL_OpenURL(("file:///" + engine->directory).c_str());
+            if (ImGui::MenuItem(iconLabel(kIconSettings, tr("Engines")).c_str())) showEngines();
+            ImGui::EndPopup();
+        }
+        right -= 6.0f * dpi;
+    }
+    const std::string label = ready ? tr("Open") : release ? trf("Install Engine %s", release->version.c_str()) : std::string(tr("Engines"));
+    const char* glyph = ready ? kIconLaunch : release ? kIconDownload : kIconSettings;
+    right -= actionWidth(glyph, label);
+    ImGui::SetCursorScreenPos(ImVec2(right, bottomY));
+    ImGui::BeginDisabled(release && !ready && m_job.running());
+    const std::string tip = ready && project ? trf("Opens with %s", project->name.c_str()) : std::string();
+    if (actionButton(glyph, label, !ready && release, tip.empty() ? nullptr : tip.c_str())) {
+        if (ready && project) {
+            openProject(*project);
+        } else if (ready) {
+            std::string error;
+            if (!launchDetached({engine->editorExe}, error)) setStatus(trf("Cannot start %s: %s", kEditor.name, error.c_str()), true);
+        } else if (release) {
+            requestEngineInstall(*release);
+        } else {
+            showEngines();
+        }
+    }
+    ImGui::EndDisabled();
+}
+
+// What every card shows: the background, app icon, name with a state line, and the summary
+void App::cardFrame(ImVec2 pos, ImVec2 size, SDL_Texture* icon, const std::string& name, const std::string& state, const ImVec4& stateColor, bool ready,
+                    const std::string& summary) {
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 end(pos.x + size.x, pos.y + size.y);
+    const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(pos, end);
+    draw->AddRectFilled(pos, end, ImGui::GetColorU32(hovered ? theme::gray(4) : theme::gray(3)), theme::kCardRounding * dpi);
+    const float pad = 16.0f * dpi, side = 48.0f * dpi;
+    const ImVec2 i0(pos.x + pad, pos.y + pad);
+    if (icon) draw->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(icon)), i0, ImVec2(i0.x + side, i0.y + side));
+    const float textX = i0.x + side + 16.0f * dpi;
+    float y = i0.y;
+    draw->PushClipRect(ImVec2(textX, pos.y), ImVec2(end.x - pad, end.y), true);
+    {
+        theme::FontScope font(theme::kSubtitle, true);
+        draw->AddText(ImVec2(textX, y), ImGui::GetColorU32(theme::gray(12)), name.c_str());
+        y += ImGui::GetTextLineHeight() + 4.0f * dpi;
+    }
+    {
+        theme::FontScope font(theme::kCaption);
+        float x = textX;
+        if (ready) {
+            const float r = 3.5f * dpi;
+            draw->AddCircleFilled(ImVec2(x + r, y + ImGui::GetTextLineHeight() * 0.5f), r, ImGui::GetColorU32(theme::good()));
+            x += r * 2 + 6.0f * dpi;
+        }
+        draw->AddText(ImVec2(x, y), ImGui::GetColorU32(stateColor), state.c_str());
+    }
+    draw->PopClipRect();
+    if (summary.empty()) return;
+    theme::FontScope font(theme::kBody);
+    draw->PushClipRect(pos, ImVec2(end.x, end.y - pad - ImGui::GetFrameHeight() - 4.0f * dpi), true);
+    draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(i0.x, i0.y + side + 10.0f * dpi), ImGui::GetColorU32(theme::gray(11)), summary.c_str(), nullptr,
+                  size.x - pad * 2);
+    draw->PopClipRect();
+}
+
 // One tool card: icon and name with its state, the summary, then the file types it opens and the one state button along the bottom
 void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::string& project, const Project* projectInfo) {
     const float dpi = ImGui::GetStyle().FontScaleDpi;
     const bool busy = m_job.running();
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const ImVec2 end(pos.x + size.x, pos.y + size.y);
-    const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(pos, end);
-    draw->AddRectFilled(pos, end, ImGui::GetColorU32(hovered ? theme::gray(4) : theme::gray(3)), theme::kCardRounding * dpi);
     const float pad = 16.0f * dpi;
     const float icon = 48.0f * dpi;
     const ImVec2 i0(pos.x + pad, pos.y + pad);
 
-    // App icon (the suite's own), else a glyph tile from the manifest's icon keyword
-    if (SDL_Texture* texture = row.suite ? suiteIcon(*row.suite) : nullptr) {
-        draw->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(texture)), i0, ImVec2(i0.x + icon, i0.y + icon));
-    } else {
-        draw->AddRectFilled(i0, ImVec2(i0.x + icon, i0.y + icon), ImGui::GetColorU32(theme::gray(6)), icon * 0.22f);
-        if (iconFont) {
-            theme::FontScope font(theme::kTitle);
-            const std::string keyword = row.installed && !row.installed->icon.empty() ? row.installed->icon : row.release ? row.release->icon : std::string();
-            const char* glyph = keyword.empty() ? toolGlyph(row.name) : withKeyword(keyword, row.name);
-            const ImVec2 g = ImGui::CalcTextSize(glyph);
-            draw->AddText(ImVec2(i0.x + (icon - g.x) * 0.5f, i0.y + (icon - g.y) * 0.5f), ImGui::GetColorU32(theme::gray(12)), glyph);
-        }
-    }
     if (row.installed && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(i0, ImVec2(i0.x + icon, i0.y + icon)))
         ImGui::SetTooltip("%s", row.installed->folder.c_str());
 
@@ -291,7 +385,7 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
     ImVec4 stateColor = theme::gray(11);
     const Release* engineRelease = nullptr;
     if (row.installed && row.installed->protocol != kLiveProtocol) {
-        state = tr("Made for another MealKit Manager");
+        state = tr("Made for another MkManager");
         stateColor = theme::warning();
         if (row.release && row.matches) kind = Kind::Update, label = trf("Update to %s", row.release->version.c_str());
     } else if (toolUpdatable(row)) {
@@ -310,8 +404,8 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
         state = trf("%s, not installed", row.release->version.c_str());
     } else if (row.release && row.release->protocol != kLiveProtocol) {
         kind = Kind::Settings;
-        label = tr("Update MealKit Manager");
-        state = tr("Needs a newer MealKit Manager");
+        label = tr("Update MkManager");
+        state = tr("Needs a newer MkManager");
         stateColor = theme::warning();
     } else if (row.release) {
         // No installed engine fits: offer the newest engine of a MINOR the tool lists
@@ -333,41 +427,24 @@ void App::toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::s
         state = tr("Not installed - not in the release index");
     }
 
-    // Name and state, right of the icon
-    const float textX = i0.x + icon + 16.0f * dpi;
-    draw->PushClipRect(ImVec2(textX, pos.y), ImVec2(end.x - pad, end.y), true);
-    float y = i0.y;
-    {
-        theme::FontScope font(theme::kSubtitle, true);
-        draw->AddText(ImVec2(textX, y), ImGui::GetColorU32(theme::gray(12)), row.name.c_str());
-        y += ImGui::GetTextLineHeight() + 4.0f * dpi;
-    }
-    {
-        theme::FontScope font(theme::kCaption);
-        float x = textX;
-        if (kind == Kind::Open) {
-            const float r = 3.5f * dpi;
-            draw->AddCircleFilled(ImVec2(x + r, y + ImGui::GetTextLineHeight() * 0.5f), r, ImGui::GetColorU32(theme::good()));
-            x += r * 2 + 6.0f * dpi;
-        }
-        draw->AddText(ImVec2(x, y), ImGui::GetColorU32(stateColor), state.c_str());
-    }
-    draw->PopClipRect();
-
-    // Summary under the icon, wrapped to the card
     const std::string summary = row.suite ? std::string(tr(row.suite->summary))
                                 : row.installed && !row.installed->summary.empty() ? row.installed->summary
                                 : row.release ? row.release->summary
                                               : std::string();
+    SDL_Texture* texture = row.suite ? suiteIcon(*row.suite) : nullptr;
+    cardFrame(pos, size, texture, row.name, state, stateColor, kind == Kind::Open, summary);
+    if (!texture) { // not one of the suite's: a glyph tile from the manifest's icon keyword
+        draw->AddRectFilled(i0, ImVec2(i0.x + icon, i0.y + icon), ImGui::GetColorU32(theme::gray(6)), icon * 0.22f);
+        if (iconFont) {
+            theme::FontScope font(theme::kTitle);
+            const std::string keyword = row.installed && !row.installed->icon.empty() ? row.installed->icon : row.release ? row.release->icon : std::string();
+            const char* glyph = keyword.empty() ? toolGlyph(row.name) : withKeyword(keyword, row.name);
+            const ImVec2 g = ImGui::CalcTextSize(glyph);
+            draw->AddText(ImVec2(i0.x + (icon - g.x) * 0.5f, i0.y + (icon - g.y) * 0.5f), ImGui::GetColorU32(theme::gray(12)), glyph);
+        }
+    }
     const float button = ImGui::GetFrameHeight();
     const float bottomY = end.y - pad - button;
-    if (!summary.empty()) {
-        theme::FontScope font(theme::kBody);
-        draw->PushClipRect(pos, ImVec2(end.x, bottomY - 4.0f * dpi), true);
-        draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(i0.x, i0.y + icon + 10.0f * dpi), ImGui::GetColorU32(theme::gray(11)),
-                      summary.c_str(), nullptr, size.x - pad * 2);
-        draw->PopClipRect();
-    }
 
     // Bottom right: More (installed only), then the state button (which project it opens: the picker above the cards)
     float right = end.x - pad;

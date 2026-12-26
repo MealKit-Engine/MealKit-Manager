@@ -37,7 +37,7 @@ private:
     Runner m_run;
 };
 
-// What the history command prints for a caller in another process (MealKitManager --history / --history-files)
+// What the history command prints for a caller in another process (MkManager --history / --history-files)
 //   COMMIT<TAB>hash<TAB>date<TAB>author<TAB>subject        FILE<TAB>A|M|D<TAB>path
 std::string formatHistory(const std::vector<HistoryEntry>& entries);
 std::vector<HistoryEntry> parseHistoryLines(const std::string& output);

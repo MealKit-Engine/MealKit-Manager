@@ -1,6 +1,6 @@
 #pragma once
 
-// MealKit Manager screen: a launcher (docs/UX_REVIEW.md). A header with the Projects | Tools switch and the settings button (General, Engines),
+// MkManager screen: a launcher (docs/UX_REVIEW.md). A header with the Projects | Tools switch and the settings button (General, Engines),
 // the page below it, and a status strip only while a job runs or after one failed. Window/fonts/loop are in main.cpp.
 #include "Catalog.h"
 #include "History.h"
@@ -138,10 +138,13 @@ private:
         const Tool* installed = nullptr;
         const ToolRelease* release = nullptr; // the newest that matches an installed engine, else the newest listed
         bool matches = false;
+        bool editor = false; // MkEditor: comes with an engine, so the card shows the engine of the chosen project (editorCard)
     };
     std::map<std::string, SDL_Texture*> m_toolIcons; // suite tools' app icons (ToolIcons.h), by name
     SDL_Texture* suiteIcon(const SuiteTool& tool);
     void toolCard(const ToolRowView& row, ImVec2 pos, ImVec2 size, const std::string& project, const Project* projectInfo);
+    void editorCard(ImVec2 pos, ImVec2 size, const Project* project);
+    void cardFrame(ImVec2 pos, ImVec2 size, SDL_Texture* icon, const std::string& name, const std::string& state, const ImVec4& stateColor, bool ready, const std::string& summary);
     std::vector<ToolRowView> toolRows() const;
     bool toolUpdatable(const ToolRowView& row) const;
     void installTool(const std::string& name);
@@ -248,19 +251,19 @@ private:
         m_pendingAction = folder;
         m_pendingKind = kind;
     }
-    // [Sync] (AppSync.cpp): the job runs "MealKitManager --sync <folder>"; conflicts open a dialog with a choice per file
+    // [Sync] (AppSync.cpp): the job runs "MkManager --sync <folder>"; conflicts open a dialog with a choice per file
     std::string m_jobSync;                 // project folder of the running sync job
     std::string m_syncFolder;              // the folder whose merge waits for the choices
     std::vector<std::string> m_syncFiles;  // conflicted files
     std::vector<int> m_syncChoice;         // 0 = mine, 1 = received, per file
     bool m_openSyncDialog = false;
-    // [Get Game]: a git address and a folder; the job runs "MealKitManager --get" (clone, add to the list, install the engine it pins)
+    // [Get Game]: a git address and a folder; the job runs "MkManager --get" (clone, add to the list, install the engine it pins)
     bool m_openGet = false;
     bool m_jobGet = false;
     char m_getAddress[512] = {};
     char m_getLocation[512] = {};
     void getGameDialog();
-    // Asset locks (Git LFS): who holds which file, lock and unlock. Every step is a "MealKitManager --locks/--lock/--unlock/--lockable" job
+    // Asset locks (Git LFS): who holds which file, lock and unlock. Every step is a "MkManager --locks/--lock/--unlock/--lockable" job
     enum class LocksJob { None, List, Lockable, Act };
     LocksJob m_locksJob = LocksJob::None;
     bool m_locksListed = false; // the list has been read (a start is refused while another job runs, so the window retries)
@@ -274,7 +277,7 @@ private:
     void locksDialog();
     void startLocksJob(LocksJob what, const std::vector<std::string>& args);
     void finishLocks();
-    // Review: my work on a branch with a pull request ("MealKitManager --share" / "--back-to-main" jobs)
+    // Review: my work on a branch with a pull request ("MkManager --share" / "--back-to-main" jobs)
     enum class ShareStage { Ask, Running, Result };
     bool m_openShare = false;
     bool m_jobShare = false;
@@ -286,7 +289,7 @@ private:
     void shareDialog();
     void startShare(bool back);
     void finishShare();
-    // Change history and going back: every step is a "MealKitManager --history/--history-files/--restore" job
+    // Change history and going back: every step is a "MkManager --history/--history-files/--restore" job
     enum class HistoryJob { None, List, Files, Act };
     HistoryJob m_historyJob = HistoryJob::None;
     bool m_openHistory = false;

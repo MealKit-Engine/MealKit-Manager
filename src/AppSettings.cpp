@@ -134,11 +134,11 @@ void App::generalSettings() {
         saveBuildCache(m_buildCache);
 
     ImGui::Spacing();
-    ImGui::SeparatorText("MealKit Manager");
+    ImGui::SeparatorText("MkManager");
     ImGui::TextUnformatted(trf("Version %s", MKMANAGER_VERSION).c_str());
     // A newer Manager in the release index: applied only to the installed copy (a dev build in buildin is left alone)
     if (managerUpdateAvailable()) {
-        ImGui::TextColored(theme::accent(), "%s", trf("MealKit Manager %s is available.", m_managerRelease.version.c_str()).c_str());
+        ImGui::TextColored(theme::accent(), "%s", trf("MkManager %s is available.", m_managerRelease.version.c_str()).c_str());
         const char* base = SDL_GetBasePath();
         const std::string installed = mkcontract::joinPath(userDirectory(), "manager");
         if (base && sameDirectory(base, installed)) {

@@ -43,7 +43,7 @@ private:
 // `git lfs locks --verify` text: "O path<TAB>owner<TAB>ID:n" for the locks I hold and "  path<TAB>owner<TAB>ID:n" for the others'
 std::vector<LfsLock> parseLfsLocks(const std::string& output);
 
-// What the locks command prints for a caller in another process (MealKitManager --locks): a LOCK line per lock
+// What the locks command prints for a caller in another process (MkManager --locks): a LOCK line per lock
 //   LOCK<TAB>mine|other<TAB>path<TAB>owner
 std::string formatLocks(const std::vector<LfsLock>& locks);
 std::vector<LfsLock> parseLockLines(const std::string& output);

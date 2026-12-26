@@ -1,4 +1,4 @@
-# MealKit Manager
+# MkManager
 
 Hub app for the [MealKit](https://github.com/MealKit-Engine/MealKit) tool family: your projects, the engine versions they use, and the MealKit tools, in one window. Free, MIT.
 
@@ -18,21 +18,21 @@ The Manager does not link the engine. It talks to it only through files and comm
 | engines added in the Manager | `%LOCALAPPDATA%\MealKit\engines.txt` |
 | language (`ko`, `en`) and extra tool folders | `%LOCALAPPDATA%\MealKit\editor_settings.txt` (`language`, `toolPath` lines) |
 | a project's engine | `mealkit.project`: `engine <folder>`, `engineVersion <version>` |
-| an engine | `VERSION`, `build\Editor\bin\MealKitEditor.exe`, `tools\new_project.ps1`, `tools\upgrade_project.ps1` |
+| an engine | `VERSION`, `build\Editor\bin\MkEditor.exe`, `tools\new_project.ps1`, `tools\upgrade_project.ps1` |
 | tools | `%LOCALAPPDATA%\MealKit\tools\<tool>\mealkit-tool.txt` |
 
-When the MealKit editor is started without `--project`, it starts an installed Manager (`%LOCALAPPDATA%\MealKit\manager\MealKitManager.exe --engine <that engine>`) instead of its own project manager.
+When MkEditor is started without `--project`, it starts an installed Manager (`%LOCALAPPDATA%\MealKit\manager\MkManager.exe --engine <that engine>`) instead of its own project manager.
 
 ## Build
 
 Windows, Visual Studio 2022 (C++ workload), CMake 3.25+, Ninja:
 
 ```bat
-build.bat            :: build\windows\bin\MealKitManager.exe + tests
+build.bat            :: build\windows\bin\MkManager.exe + tests
 build.bat install    :: also install to %LOCALAPPDATA%\MealKit\manager
 ```
 
-Linux (Ubuntu): a C++20 compiler, CMake 3.25+, Ninja and PowerShell 7 (`pwsh`); from the MealKit workspace, `.claude/scripts/mk-build.ps1 -Repo MealKit-Manager` builds into `build/linux`. It reads the release index's `linux-x64` entries (`platform` field; an entry without one is `windows-x64`). `pwsh -File scripts/package.ps1` writes `mealkit-manager-<version>-linux-x64.zip`; run from the unzipped folder, the Manager installs itself into `~/.local/share/MealKit/manager` with an application menu entry (`install.ps1 self`; update and `--uninstall` work like on Windows).
+Linux (Ubuntu): a C++20 compiler, CMake 3.25+, Ninja and PowerShell 7 (`pwsh`); from the MealKit workspace, `.claude/scripts/mk-build.ps1 -Repo MkManager` builds into `build/linux`. It reads the release index's `linux-x64` entries (`platform` field; an entry without one is `windows-x64`). `pwsh -File scripts/package.ps1` writes `mealkit-manager-<version>-linux-x64.zip`; run from the unzipped folder, the Manager installs itself into `~/.local/share/MealKit/manager` with an application menu entry (`install.ps1 self`; update and `--uninstall` work like on Windows).
 
 Linux packaging: `packaging/aur/mealkit-manager-bin` holds the AUR PKGBUILD for the Linux release zip.
 
@@ -41,19 +41,19 @@ Other platforms: `cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release 
 ## Command line
 
 ```
-MealKitManager [--engine <engine folder>] [--lang ko|en]
-MealKitManager --list                                   print engines, projects and tools
-MealKitManager [--engine <folder>] --new <Name> --path <folder> [--template arena|empty|empty2d|coop|<sample repo address or folder>]   create a project without a window (empty: engine 0.7.21+; coop, sample repos: engines with samples.lock)
-MealKitManager --open <project folder>                  open a project in its engine's editor
-MealKitManager (from an unzipped package, SETUP beside it)   install into %LOCALAPPDATA%\MealKit\manager with Start menu + desktop shortcuts, start it
-MealKitManager --releases                               engines in the release index (the published one, or MEALKIT_RELEASE_INDEX: url or path)
-MealKitManager --get <git address> [--path <location>]  clone a game, add it to the list and install the engine version it needs
-MealKitManager --sync <project folder> [--mine <file>]... [--received <file>]...   commit my changes, receive, build the game code, push (the project menu's [Sync]); after "conflicts" run again with a choice per file
-MealKitManager --sync-abort <project folder>            give up an open merge
-MealKitManager --install-tool <name>                    install or update a tool from the index into %LOCALAPPDATA%\MealKit\tools\<name> (refused while it or the editor runs)
-MealKitManager --install-engine <version>               download, check and install one into %LOCALAPPDATA%\MealKit\engines\<version>
-MealKitManager --uninstall [--yes]                      remove the installed Manager, its shortcuts and Installed apps entry (engines stay)
-MealKitManager --frames N --capture shot.png            draw N frames, save the last one, quit
+MkManager [--engine <engine folder>] [--lang ko|en]
+MkManager --list                                   print engines, projects and tools
+MkManager [--engine <folder>] --new <Name> --path <folder> [--template arena|empty|empty2d|coop|<sample repo address or folder>]   create a project without a window (empty: engine 0.7.21+; coop, sample repos: engines with samples.lock)
+MkManager --open <project folder>                  open a project in its engine's editor
+MkManager (from an unzipped package, SETUP beside it)   install into %LOCALAPPDATA%\MealKit\manager with Start menu + desktop shortcuts, start it
+MkManager --releases                               engines in the release index (the published one, or MEALKIT_RELEASE_INDEX: url or path)
+MkManager --get <git address> [--path <location>]  clone a game, add it to the list and install the engine version it needs
+MkManager --sync <project folder> [--mine <file>]... [--received <file>]...   commit my changes, receive, build the game code, push (the project menu's [Sync]); after "conflicts" run again with a choice per file
+MkManager --sync-abort <project folder>            give up an open merge
+MkManager --install-tool <name>                    install or update a tool from the index into %LOCALAPPDATA%\MealKit\tools\<name> (refused while it or the editor runs)
+MkManager --install-engine <version>               download, check and install one into %LOCALAPPDATA%\MealKit\engines\<version>
+MkManager --uninstall [--yes]                      remove the installed Manager, its shortcuts and Installed apps entry (engines stay)
+MkManager --frames N --capture shot.png            draw N frames, save the last one, quit
 ```
 
 Every action is in one command table: Ctrl+P opens the command palette, F1 lists the shortcuts (click one to change it; kept in `shortcuts.txt` in the app's folder), and `--command <name>` / `--palette <text>` drive them from the command line.
@@ -68,7 +68,7 @@ Every action is in one command table: Ctrl+P opens the command palette, F1 lists
 ## Third-party
 
 [SDL3](https://github.com/libsdl-org/SDL) (zlib) and [Dear ImGui](https://github.com/ocornut/imgui) (MIT) in `third_party/`, the same versions as MkAudio (plus Fluent UI System Icons in `third_party/fluent-icons` and Pretendard in `third_party/pretendard`, copied next to the exe).
-[mkcontract](https://github.com/MealKit-Engine/MealKit-Contract) (MIT) in `third_party/mkcontract/` reads and writes the shared files in the table above, the same code the MealKit editor uses
+[mkcontract](https://github.com/MealKit-Engine/MealKit-Contract) (MIT) in `third_party/mkcontract/` reads and writes the shared files in the table above, the same code MkEditor uses
 (its `docs/CONTRACT.md` is the spec). Update it with that repo's `tools/vendor.ps1 -To third_party/mkcontract`.
 [MkKit](https://github.com/MealKit-Engine/MkKit) (MIT) in `third_party/mkkit/` is the suite's theme, widgets, strings and language setting. Change them there and copy a tag in with its `tools/vendor.ps1 -To third_party/mkkit`.
 

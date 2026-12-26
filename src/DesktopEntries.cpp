@@ -2,6 +2,7 @@
 #include "ToolIcons.h"
 
 #include <mkcontract/Files.h>
+#include <mkcontract/Project.h>
 #include <mkcontract/User.h>
 
 #include <algorithm>
@@ -92,7 +93,27 @@ bool isEditorScriptEntryValid(const std::string& text) {
     const size_t start = at + 6;
     const size_t end = text.find('\n', start);
     const std::string dir = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
-    return mkcontract::pathExists(mkcontract::joinPath(dir, "build/linux/Editor/bin/MealKitEditor"));
+    return !mkcontract::engineEditor(dir).empty();
+}
+
+// Entries from before the programs were called MkManager and MkEditor. An editor.sh launcher keeps its project actions
+bool takeOverOldEntries(const std::string& appsDir) {
+    bool changed = false;
+    std::error_code ec;
+    changed |= std::filesystem::remove(mkcontract::pathOf(mkcontract::joinPath(appsDir, "mealkit-manager.desktop")), ec);
+    const std::string old = mkcontract::joinPath(appsDir, "mealkit-editor.desktop");
+    const std::string now = mkcontract::joinPath(appsDir, "mealkit-mkeditor.desktop");
+    std::string text;
+    if (mkcontract::readFile(old, text) && isEditorScriptEntryValid(text) && !mkcontract::pathExists(now)) {
+        const auto replace = [&](const std::string& from, const std::string& to) {
+            for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) text.replace(at, from.size(), to);
+        };
+        replace("MealKit Editor", "MkEditor");
+        replace("MealKitEditor", "MkEditor");
+        if (!mkcontract::writeFile(now, text)) return changed;
+    }
+    changed |= std::filesystem::remove(mkcontract::pathOf(old), ec);
+    return changed;
 }
 #endif
 
@@ -127,45 +148,46 @@ bool syncLinuxDesktopEntries(const Catalog& catalog, const std::string& selfExeP
     const std::string appsDir = applicationsDir.empty() ? desktopApplicationsFolder() : applicationsDir;
     if (appsDir.empty()) return false;
 
-    bool changed = false;
+    bool changed = takeOverOldEntries(appsDir);
 
-    // 1. MealKit Manager (skip when running from a system package that already installs /usr/share/applications/mealkit-manager.desktop)
+    // 1. MkManager (skip when running from a system package that already installs /usr/share/applications/mealkit-manager.desktop)
     if (!selfExePath.empty() && mkcontract::pathExists(selfExePath)) {
         const std::filesystem::path exePath = mkcontract::pathOf(selfExePath);
         const std::string exeDir = mkcontract::utf8Of(exePath.parent_path());
-        const std::string icon = mkcontract::joinPath(exeDir, "MealKitManager.png");
+        const std::string icon = mkcontract::joinPath(exeDir, "MkManager.png");
         const bool systemPackage =
             (selfExePath.rfind("/opt/", 0) == 0 || selfExePath.rfind("/usr/", 0) == 0) &&
             mkcontract::pathExists("/usr/share/applications/mealkit-manager.desktop");
         if (!systemPackage && mkcontract::pathExists(icon)) {
             const std::string text = formatDesktopEntry({
-                .name = "MealKit Manager",
+                .name = "MkManager",
                 .comment = "Install MealKit engines and tools, open projects",
                 .exec = selfExePath,
                 .path = exeDir,
                 .icon = icon,
-                .wmClass = "MealKitManager",
+                .wmClass = "MkManager",
             });
-            if (writeDesktopFileIfChanged(mkcontract::joinPath(appsDir, "mealkit-manager.desktop"), text)) changed = true;
+            if (writeDesktopFileIfChanged(mkcontract::joinPath(appsDir, "mealkit-mkmanager.desktop"), text)) changed = true;
         }
     }
 
-    // 2. MealKit Editor (preserve a valid editor.sh launcher if the user installed one with project actions)
+    // 2. MkEditor (preserve a valid editor.sh launcher if the user installed one with project actions)
     for (const Engine& e : catalog.engines()) {
         if (e.editorExe.empty() || !mkcontract::pathExists(e.editorExe)) continue;
-        const std::string icon = mkcontract::joinPath(e.directory, "engine/res/MealKitEditor.png");
+        std::string icon = mkcontract::joinPath(e.directory, "engine/res/MkEditor.png");
+        if (!mkcontract::pathExists(icon)) icon = mkcontract::joinPath(e.directory, "engine/res/MealKitEditor.png"); // an older engine
         if (!mkcontract::pathExists(icon)) continue;
-        const std::string entryPath = mkcontract::joinPath(appsDir, "mealkit-editor.desktop");
+        const std::string entryPath = mkcontract::joinPath(appsDir, "mealkit-mkeditor.desktop");
         std::string existing;
         if (mkcontract::readFile(entryPath, existing) && isEditorScriptEntryValid(existing)) break;
         const std::string exeDir = mkcontract::utf8Of(mkcontract::pathOf(e.editorExe).parent_path());
         const std::string text = formatDesktopEntry({
-            .name = "MealKit Editor",
+            .name = "MkEditor",
             .comment = "Edit and run MealKit projects",
             .exec = e.editorExe,
             .path = exeDir,
             .icon = icon,
-            .wmClass = "MealKitEditor",
+            .wmClass = mkcontract::utf8Of(mkcontract::pathOf(e.editorExe).filename()),
         });
         if (writeDesktopFileIfChanged(entryPath, text)) changed = true;
         break;

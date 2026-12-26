@@ -156,7 +156,7 @@ SyncResult Sync::start() {
     if (git({"status", "--porcelain"}, output) != 0) return fail(SyncState::Failed, "git status failed: " + trimmed(output));
     if (!trimmed(output).empty()) {
         if (git({"add", "-A"}, output) != 0) return fail(SyncState::Failed, "git add failed: " + trimmed(output));
-        if (git({"commit", "-m", "Sync: changes from MealKit Manager"}, output) != 0) return fail(SyncState::Failed, "git commit failed: " + trimmed(output));
+        if (git({"commit", "-m", "Sync: changes from MkManager"}, output) != 0) return fail(SyncState::Failed, "git commit failed: " + trimmed(output));
     }
     m_premerge = gitLine({"rev-parse", "HEAD"});
 

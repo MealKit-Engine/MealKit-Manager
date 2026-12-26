@@ -285,7 +285,7 @@ void App::finishJob() {
     if (m_jobUpdatesManager) { // new files are in place: start the new Manager and quit this one
         m_jobUpdatesManager = false;
         std::string error;
-        if (ok && launchDetached({mkcontract::joinPath(mkcontract::joinPath(userDirectory(), "manager"), std::string("MealKitManager") + kExeSuffix)}, error))
+        if (ok && launchDetached({mkcontract::joinPath(mkcontract::joinPath(userDirectory(), "manager"), std::string("MkManager") + kExeSuffix)}, error))
             quitRequested = true;
         else if (ok)
             setStatus(trf("Updated, but the new Manager didn't start: %s", error.c_str()), true);
@@ -464,10 +464,10 @@ void App::header() {
     ImDrawList* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), ImGui::GetColorU32(theme::gray(1)));
 
-    // Logo + "MealKit Manager"
+    // Logo + "MkManager"
     const float inset = 12.0f * dpi;
     const float logo = height - 12.0f * dpi;
-    const char* title = "MealKit Manager";
+    const char* title = "MkManager";
     float titleWidth;
     {
         theme::FontScope font(theme::kBody, true);
@@ -562,7 +562,7 @@ void App::header() {
     }
     if (ImGui::IsItemHovered()) draw->AddRectFilled(gear, ImVec2(gear.x + button, gear.y + button), ImGui::GetColorU32(theme::gray(3)), theme::kFieldRounding);
     const std::string settingsKeys = m_shell.commands.shortcutOf("Settings");
-    if (managerUpdateAvailable()) ImGui::SetItemTooltip("%s\n%s", settingsKeys.c_str(), trf("MealKit Manager %s is available.", m_managerRelease.version.c_str()).c_str());
+    if (managerUpdateAvailable()) ImGui::SetItemTooltip("%s\n%s", settingsKeys.c_str(), trf("MkManager %s is available.", m_managerRelease.version.c_str()).c_str());
     else ImGui::SetItemTooltip("%s", settingsKeys.c_str());
     {
         const char* glyph = iconFont ? kIconSettings : "*";

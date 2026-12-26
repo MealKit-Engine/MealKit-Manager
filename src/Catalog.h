@@ -1,10 +1,10 @@
 #pragma once
 
-// What MealKit Manager handles: projects, installed engines, tools. A data layer that knows nothing about windows/ImGui (tested by tests/CatalogTests.cpp).
+// What MkManager handles: projects, installed engines, tools. A data layer that knows nothing about windows/ImGui (tested by tests/CatalogTests.cpp).
 // Connects to the engine only through files. The shared ones (the user folder and its lists, tool manifests) are read with the
 // tool contract library mkcontract (MealKit-Contract, third_party/mkcontract, its docs/CONTRACT.md), the same code the engine editor uses. Read here:
 //   mealkit.project in the project folder         name, engine (engine folder), engineVersion, created lines
-//   engine folder                                 VERSION, build\<os>\Editor\bin\MealKitEditor.exe (or build\Editor\bin before 0.9.13), tools\new_project.ps1
+//   engine folder                                 VERSION, build\<os>\Editor\bin\MkEditor.exe (or build\Editor\bin before 0.9.13), tools\new_project.ps1
 #include <mkcontract/Files.h>
 #include <mkcontract/Live.h>
 #include <mkcontract/Project.h>
@@ -142,7 +142,7 @@ bool setModDisabled(const std::string& modsFolder, const std::string& id, bool d
 std::string toolsRoot();
 // The folder is inside this PC's temp folder (%TEMP%): throwaway and test projects the project list keeps out of the way
 bool isTempFolder(const std::string& directory);
-// The index's MealKit Manager entry, "manager<TAB>version<TAB>size<TAB>url<TAB>sha256[<TAB>platform]" (version blank if none or for another platform)
+// The index's MkManager entry, "manager<TAB>version<TAB>size<TAB>url<TAB>sha256[<TAB>platform]" (version blank if none or for another platform)
 Release parseManagerRelease(const std::string& output);
 // Folder from the "installed<TAB><folder>" line of install.ps1 engine (blank if none)
 std::string installedFolder(const std::string& output);

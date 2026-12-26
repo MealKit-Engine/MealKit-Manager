@@ -1,5 +1,5 @@
 """Regenerate src/ToolIcons.h (the 128 px PNG of each suite tool's app icon, for the Tools page) and src/ManagerLogo.h (the
-Manager's own res/MealKitManager.png: top bar logo and Linux window icon).
+Manager's own res/MkManager.png: top bar logo and Linux window icon).
 
     python tools/make_tool_icons.py            -> reads <workspace>/<Tool>/tool/res/<Tool>.ico, writes src/ToolIcons.h
     python tools/make_tool_icons.py --check    -> exit 1 if either header differs from the icon files
@@ -12,14 +12,15 @@ import os
 import struct
 import sys
 
-TOOLS = ["MkAudio", "MkUI", "MkRender", "MkQA", "MkFx"]  # Tools page order (App.cpp)
+TOOLS = ["MkEditor", "MkAudio", "MkUI", "MkRender", "MkQA", "MkFx"]  # Tools page order (App.cpp)
 SIZE = 128
+EDITOR_ICO = "../MealKit/engine/res/MkEditor.ico"  # the editor lives in the engine repo, beside tools/
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKSPACE = os.path.dirname(HERE)
 HEADER = os.path.join(HERE, "src", "ToolIcons.h")
 LOGO_HEADER = os.path.join(HERE, "src", "ManagerLogo.h")
-LOGO_PNG = os.path.join(HERE, "res", "MealKitManager.png")
+LOGO_PNG = os.path.join(HERE, "res", "MkManager.png")
 
 
 def png_from_ico(path, size):
@@ -47,7 +48,7 @@ def header():
         "",
     ]
     for tool in TOOLS:
-        rel = f"{tool}/tool/res/{tool}.ico"
+        rel = EDITOR_ICO if tool == "MkEditor" else f"{tool}/tool/res/{tool}.ico"
         image = png_from_ico(os.path.join(WORKSPACE, rel), SIZE)
         out.append(f"// {rel}")
         out.append(f"inline constexpr unsigned char kIcon{tool}[] = {{")
@@ -64,7 +65,7 @@ def logo_header():
     out = [
         "#pragma once",
         "",
-        "// The MealKit Manager's own logo (128 px PNG) for the top bar and the Linux window icon. Copied from res/MealKitManager.png",
+        "// MkManager's own logo (128 px PNG) for the top bar and the Linux window icon. Copied from res/MkManager.png",
         "// (the file the Linux .desktop entry uses; written by the engine's tools/make_suite_icons.py) by tools/make_tool_icons.py;",
         "// the engine logo (MkKit's MealKitLogo.h) stays the default project icon.",
         "#include <cstddef>",

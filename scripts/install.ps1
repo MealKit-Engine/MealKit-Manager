@@ -1,5 +1,5 @@
-﻿# MealKit Manager's installer for engines from the suite release index (engine ROADMAP R2, docs/DECISIONS.md "How the Manager installs").
-# Lives beside MealKitManager.exe (MealKitManager on Linux) (cmake --install). Runs without the engine: there may be none installed yet.
+﻿# MkManager's installer for engines from the suite release index (engine ROADMAP R2, docs/DECISIONS.md "How the Manager installs").
+# Lives beside MkManager.exe (MkManager on Linux) (cmake --install). Runs without the engine: there may be none installed yet.
 #   install.ps1 list   -Index <url|path>                                   → one line per engine: engine<TAB>version<TAB>size<TAB>url<TAB>sha256
 #   install.ps1 engine -Index <url|path> -Version <x.y.z> -Root <engines>  → downloads, checks the SHA-256, extracts to <Root>\<version>,
 #                                                                            last line: installed<TAB><folder>
@@ -15,7 +15,9 @@
 #   install.ps1 removelanguage -Name <code> -Root <languages>              → deletes <Root>\<code>.txt
 #   install.ps1 self -From <folder> -To <folder>                           → copies the Manager (exe, this script) from a downloaded package
 #                                                                            into To (%LOCALAPPDATA%\MealKit\manager) and makes the shortcuts
-#   install.ps1 shortcuts -To <folder>                                     → Start menu shortcut to <To>\MealKitManager.exe, the desktop one
+#   install.ps1 rename -To <folder>                                        → a Manager that updated itself from before 0.8 (it still has the old name
+#                                                                            MealKitManager): gives it the new one, with new shortcuts
+#   install.ps1 shortcuts -To <folder>                                     → Start menu shortcut to <To>\MkManager.exe, the desktop one
 #                                                                            only on the first install (deleting it keeps it deleted)
 #                                                                            (only the Manager gets shortcuts: engine docs/DECISIONS.md "How the Manager installs")
 #                                                                            and registers it in Windows "Installed apps" (uninstall entry)
@@ -31,13 +33,13 @@
 #   install.ps1 avatar -Name <account> -Out <file.png>                    → downloads the account's public GitHub picture (github.com/<account>.png, 120 px)
 #   install.ps1 logout                                                     → sign out of GitHub: the GitHub CLI's login and Git Credential Manager's account (the other tools' logins stay)
 #   install.ps1 update -Index <url|path> -To <folder>                      → the index's "manager" entry: download, SHA-256, replace the files in To
-#                                                                            (the running exe is renamed to MealKitManager.old.exe), last line: updated<TAB><version>
+#                                                                            (the running exe is renamed to MkManager.old.exe), last line: updated<TAB><version>
 #   install.ps1 uninstall -To <folder> [-WaitPid <pid>]                    → waits for that process to quit, removes the shortcuts, the uninstall entry
 #                                                                            and To. Engines, tools and the user lists stay.
 # MEALKIT_SHORTCUT_DIR puts both shortcuts in that folder instead, MEALKIT_UNINSTALL_KEY renames the uninstall entry (tests).
 # The index is engine tools\release_index.ps1's format 1. url may be http(s), file:/// or a plain path (local tests).
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "language", "removelanguage", "self", "shortcuts", "check", "setup", "login", "logout", "avatar", "update", "uninstall")][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("list", "engine", "tool", "removetool", "language", "removelanguage", "self", "rename", "shortcuts", "check", "setup", "login", "logout", "avatar", "update", "uninstall")][string]$Command,
     [string]$Name = "",
     [string]$Index = "",
     [string]$Version = "",
@@ -54,10 +56,11 @@ if (-not $IsLinux) { [Net.ServicePointManager]::SecurityProtocol = [Net.Security
 $onLinux = [bool]$IsLinux
 $platform = if ($onLinux) { "linux-x64" } else { "windows-x64" }
 $sep = [string][IO.Path]::DirectorySeparatorChar
-$exeName = if ($onLinux) { "MealKitManager" } else { "MealKitManager.exe" }
-$oldName = if ($onLinux) { "MealKitManager.old" } else { "MealKitManager.old.exe" }
+$exeName = if ($onLinux) { "MkManager" } else { "MkManager.exe" }
+$oldName = if ($onLinux) { "MkManager.old" } else { "MkManager.old.exe" }
+$formerExe = if ($onLinux) { "MealKitManager" } else { "MealKitManager.exe" } # its name before 0.8: engines from then start it under that name
 $packageFiles = @($exeName, "FluentSystemIcons-Regular.ttf", "Pretendard-Regular.ttf", "Pretendard-SemiBold.ttf", "Pretendard-OFL.txt", "install.ps1", "LICENSE") # what a Manager package holds besides SETUP
-if ($onLinux) { $packageFiles += "MealKitManager.png" } # the .desktop entry's icon (Windows takes it from the exe)
+if ($onLinux) { $packageFiles += "MkManager.png" } # the .desktop entry's icon (Windows takes it from the exe)
 function PlatformOf($e) { if ($e.platform) { return [string]$e.platform } return "windows-x64" }
 
 function Fail([string]$message) { Write-Host "[MealKit] $message"; exit 1 }
@@ -72,7 +75,7 @@ function Fetch([string]$location, [string]$destination) {
     else { Invoke-WebRequest -Uri $location -OutFile $destination -UseBasicParsing }
 }
 
-# Linux: the application menu entry (~/.local/share/applications/mealkit-manager.desktop, Icon= MealKitManager.png beside the exe); no desktop shortcut, no uninstall registry
+# Linux: the application menu entry (~/.local/share/applications/mealkit-mkmanager.desktop, Icon= MkManager.png beside the exe); no desktop shortcut, no uninstall registry
 function Applications-Folder {
     if ($env:MEALKIT_SHORTCUT_DIR) { return $env:MEALKIT_SHORTCUT_DIR }
     $data = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME ".local/share" }
@@ -87,21 +90,21 @@ function Refresh-Desktop-Database {
 function Make-Shortcut([string]$folder, [string]$exe) {
     if ($onLinux) {
         New-Item -ItemType Directory -Force $folder | Out-Null
-        $link = Join-Path $folder "mealkit-manager.desktop"
-        $text = "[Desktop Entry]`nType=Application`nName=MealKit Manager`nComment=Install MealKit engines and tools, open projects`nExec=`"$exe`"`nPath=$(Split-Path $exe -Parent)`nIcon=$(Join-Path (Split-Path $exe -Parent) "MealKitManager.png")`nTerminal=false`nCategories=Development;`nStartupNotify=true`nStartupWMClass=MealKitManager`n" # StartupWMClass: SDL uses the exe name as the Wayland app_id and X11 class; GNOME matches it for the dock icon
+        $link = Join-Path $folder "mealkit-mkmanager.desktop"
+        $text = "[Desktop Entry]`nType=Application`nName=MkManager`nComment=Install MealKit engines and tools, open projects`nExec=`"$exe`"`nPath=$(Split-Path $exe -Parent)`nIcon=$(Join-Path (Split-Path $exe -Parent) "MkManager.png")`nTerminal=false`nCategories=Development;`nStartupNotify=true`nStartupWMClass=MkManager`n" # StartupWMClass: SDL uses the exe name as the Wayland app_id and X11 class; GNOME matches it for the dock icon
         [IO.File]::WriteAllText($link, $text, (New-Object Text.UTF8Encoding $false))
         Refresh-Desktop-Database
         Write-Output "shortcut`t$link"
         return
     }
     New-Item -ItemType Directory -Force $folder | Out-Null
-    $link = Join-Path $folder "MealKit Manager.lnk"
+    $link = Join-Path $folder "MkManager.lnk"
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($link)
     $shortcut.TargetPath = $exe
     $shortcut.WorkingDirectory = Split-Path $exe -Parent
     $shortcut.IconLocation = "$exe,0"
-    $shortcut.Description = "MealKit Manager"
+    $shortcut.Description = "MkManager"
     $shortcut.Save()
     Write-Output "shortcut`t$link"
 }
@@ -126,15 +129,41 @@ function Write-Tool-Entry([string]$name, [string]$folder) {
 }
 function Write-Editor-Entry([string]$folder) {
     if (-not $onLinux) { return }
-    $exe = @("build/linux/Editor/bin/MealKitEditor", "build/Editor/bin/MealKitEditor") |
+    # Engines before 0.9.63 have the old names
+    $exe = @("build/linux/Editor/bin/MkEditor", "build/linux/Editor/bin/MealKitEditor", "build/Editor/bin/MealKitEditor") |
         ForEach-Object { Join-Path $folder $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
-    $icon = Join-Path $folder "engine/res/MealKitEditor.png"
+    $icon = @("engine/res/MkEditor.png", "engine/res/MealKitEditor.png") |
+        ForEach-Object { Join-Path $folder $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $exe) { throw "Editor executable is missing under $folder" }
-    if (-not (Test-Path $icon)) { throw "Editor icon is missing: $icon" }
-    $text = "[Desktop Entry]`nType=Application`nName=MealKit Editor`nComment=Edit and run MealKit projects`nExec=`"$exe`"`nPath=$(Split-Path $exe -Parent)`nIcon=$icon`nTerminal=false`nCategories=Development;`nStartupNotify=true`nStartupWMClass=MealKitEditor`n"
+    if (-not $icon) { throw "Editor icon is missing under $folder" }
+    $text = "[Desktop Entry]`nType=Application`nName=MkEditor`nComment=Edit and run MealKit projects`nExec=`"$exe`"`nPath=$(Split-Path $exe -Parent)`nIcon=$icon`nTerminal=false`nCategories=Development;`nStartupNotify=true`nStartupWMClass=$(Split-Path $exe -Leaf)`n"
     New-Item -ItemType Directory -Force (Applications-Folder) | Out-Null
-    [IO.File]::WriteAllText((Join-Path (Applications-Folder) "mealkit-editor.desktop"), $text, (New-Object Text.UTF8Encoding $false))
+    [IO.File]::WriteAllText((Join-Path (Applications-Folder) "mealkit-mkeditor.desktop"), $text, (New-Object Text.UTF8Encoding $false))
     Refresh-Desktop-Database
+}
+# The name before 0.8 goes with its shortcuts; a small stand-in stays in the folder, because older engines start the Manager by that name
+function Remove-Former-Shortcuts {
+    $hadDesktop = $false
+    foreach ($folder in Shortcut-Folders) {
+        foreach ($name in $(if ($onLinux) { @("mealkit-manager.desktop") } else { @("MealKit Manager.lnk") })) {
+            $link = Join-Path $folder $name
+            if (-not (Test-Path $link)) { continue }
+            Remove-Item -LiteralPath $link -Force
+            if (-not $onLinux -and $folder -eq [Environment]::GetFolderPath("DesktopDirectory")) { $hadDesktop = $true }
+        }
+    }
+    return $hadDesktop
+}
+function Link-Former-Name([string]$to) {
+    $former = Join-Path $to $formerExe
+    try {
+        if (Test-Path $former) { Remove-Item -LiteralPath $former -Force }
+        if ($onLinux) { New-Item -ItemType SymbolicLink -Path $former -Target $exeName | Out-Null }
+        else {
+            try { New-Item -ItemType HardLink -Path $former -Target (Join-Path $to $exeName) | Out-Null }
+            catch { Copy-Item -LiteralPath (Join-Path $to $exeName) -Destination $former -Force }
+        }
+    } catch { Write-Host "[MealKit] $former was left as it is: $($_.Exception.Message)" } # in use: the next install or update does it
 }
 function Remove-Tool-Entry([string]$name) {
     if (-not $onLinux) { return }
@@ -150,17 +179,17 @@ function Shortcut-Folders {
 # shortcut the user deleted stays deleted. The marker lives in To, so uninstalling (which removes To) starts over
 function Desktop-Marker([string]$to) { return Join-Path $to "desktop_shortcut.txt" }
 function Uninstall-Key {
-    $name = if ($env:MEALKIT_UNINSTALL_KEY) { $env:MEALKIT_UNINSTALL_KEY } else { "MealKitManager" }
+    $name = if ($env:MEALKIT_UNINSTALL_KEY) { $env:MEALKIT_UNINSTALL_KEY } else { "MealKitManager" } # the key keeps its first name, so an update replaces the entry instead of adding one
     return "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
 }
-# Windows "Installed apps" entry for the current user; uninstalling there runs MealKitManager.exe --uninstall
+# Windows "Installed apps" entry for the current user; uninstalling there runs MkManager.exe --uninstall
 function Register([string]$to) {
     if ($onLinux) { return }
     $exe = Join-Path $to $exeName
-    $ver = ((& $exe --version | Out-String).Trim() -replace '^MealKit Manager\s+', '')
+    $ver = ((& $exe --version | Out-String).Trim() -replace '^MkManager\s+', '')
     $key = Uninstall-Key
     New-Item -Path $key -Force | Out-Null
-    $values = @{ DisplayName = "MealKit Manager"; DisplayVersion = $ver; Publisher = "MealKit"; DisplayIcon = "$exe,0";
+    $values = @{ DisplayName = "MkManager"; DisplayVersion = $ver; Publisher = "MealKit"; DisplayIcon = "$exe,0";
                  InstallLocation = $to; UninstallString = "`"$exe`" --uninstall" }
     foreach ($k in $values.Keys) { New-ItemProperty -Path $key -Name $k -Value $values[$k] -PropertyType String -Force | Out-Null }
     foreach ($k in @("NoModify", "NoRepair")) { New-ItemProperty -Path $key -Name $k -Value 1 -PropertyType DWord -Force | Out-Null }
@@ -169,14 +198,15 @@ function Register([string]$to) {
 function Make-Shortcuts([string]$to) {
     $exe = Join-Path $to $exeName
     if (-not (Test-Path $exe)) { Fail "$exe not found" }
+    $hadDesktop = Remove-Former-Shortcuts
     if ($env:MEALKIT_SHORTCUT_DIR) { Make-Shortcut $env:MEALKIT_SHORTCUT_DIR $exe }
     elseif ($onLinux) { Make-Shortcut (Applications-Folder) $exe }
     else {
         Make-Shortcut ([Environment]::GetFolderPath("Programs")) $exe
         $marker = Desktop-Marker $to
-        if (-not (Test-Path $marker)) {
+        if ($hadDesktop -or -not (Test-Path $marker)) {
             $desktop = [Environment]::GetFolderPath("DesktopDirectory")
-            if (-not (Test-Path (Join-Path $desktop "MealKit Manager.lnk"))) { Make-Shortcut $desktop $exe }
+            if (-not (Test-Path (Join-Path $desktop "MkManager.lnk"))) { Make-Shortcut $desktop $exe }
             Set-Content -LiteralPath $marker -Value "The desktop shortcut was made once; install.ps1 doesn't make it again." -Encoding utf8
         }
     }
@@ -186,8 +216,9 @@ function Make-Shortcuts([string]$to) {
 if ($Command -eq "uninstall") {
     if (-not $To) { Fail "uninstall needs -To" }
     if ($WaitPid) { Wait-Process -Id $WaitPid -Timeout 30 -ErrorAction SilentlyContinue }
+    Remove-Former-Shortcuts | Out-Null
     foreach ($folder in Shortcut-Folders) {
-        $link = Join-Path $folder $(if ($onLinux) { "mealkit-manager.desktop" } else { "MealKit Manager.lnk" })
+        $link = Join-Path $folder $(if ($onLinux) { "mealkit-mkmanager.desktop" } else { "MkManager.lnk" })
         if (Test-Path $link) { Remove-Item -Force $link; Write-Output "removed`t$link" }
     }
     Refresh-Desktop-Database
@@ -367,6 +398,19 @@ if ($Command -eq "check") {
     Write-Output ("dxc`t{0}`t{1}" -f $(if ($dxc) { "ok" } else { "missing" }), $dxc)
     exit 0
 }
+if ($Command -eq "rename") {
+    if (-not $To) { Fail "rename needs -To" }
+    $former = Join-Path $To $formerExe
+    if (-not (Test-Path (Join-Path $To $exeName))) {
+        if (-not (Test-Path $former)) { Fail "No $formerExe in $To" }
+        Copy-Item -LiteralPath $former -Destination (Join-Path $To $exeName) # it is running, so it can't be moved on Windows
+    }
+    $png = Join-Path $To "MealKitManager.png"
+    if ($onLinux -and (Test-Path $png)) { Move-Item -LiteralPath $png -Destination (Join-Path $To "MkManager.png") -Force }
+    Link-Former-Name $To
+    Make-Shortcuts $To
+    exit 0
+}
 if ($Command -eq "shortcuts" -or $Command -eq "self") {
     if (-not $To) { Fail "$Command needs -To" }
     if ($Command -eq "self") {
@@ -378,9 +422,11 @@ if ($Command -eq "shortcuts" -or $Command -eq "self") {
             $src = Join-Path $From $name
             if (Test-Path $src) {
                 try { Copy-Item -LiteralPath $src -Destination (Join-Path $To $name) -Force }
-                catch { Fail "Could not replace $name in $To (is MealKit Manager open there? Close it and try again)" }
+                catch { Fail "Could not replace $name in $To (is MkManager open there? Close it and try again)" }
             }
         }
+        Link-Former-Name $To
+        if ($onLinux) { Remove-Item -LiteralPath (Join-Path $To "MealKitManager.png") -Force -ErrorAction SilentlyContinue }
         Write-Output "installed`t$To"
     }
     Make-Shortcuts $To
@@ -394,7 +440,7 @@ try {
     $indexFile = Join-Path $temp "index.json"
     try { Fetch $Index $indexFile } catch { Fail "Could not read the release index $Index`: $($_.Exception.Message)" }
     $data = Get-Content $indexFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($data.format -ne 1) { Fail "Release index format $($data.format) is newer than this Manager knows (1). Update MealKit Manager." }
+    if ($data.format -ne 1) { Fail "Release index format $($data.format) is newer than this Manager knows (1). Update MkManager." }
     $engines = @($data.engines)
 
     $mgr = @($data.manager) | Where-Object { $_ -and (PlatformOf $_) -eq $platform } | Select-Object -First 1 # one entry, or one per platform
@@ -406,8 +452,8 @@ try {
         # Applied only once the tool and the editor are closed (engine docs/DECISIONS.md "How the Manager installs"): files in use can't be replaced
         $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
             $p = $null; try { $p = $_.Path } catch {}
-            $p -and ($p.StartsWith($target + $sep, [StringComparison]::OrdinalIgnoreCase) -or $_.ProcessName -eq "MealKitEditor") })
-        if ($running.Count) { Fail ("Close {0} first: {1} is running." -f $(if ($running[0].ProcessName -eq "MealKitEditor") { "the editor" } else { $Name }), $running[0].ProcessName) }
+            $p -and ($p.StartsWith($target + $sep, [StringComparison]::OrdinalIgnoreCase) -or $_.ProcessName -in @("MkEditor", "MealKitEditor")) })
+        if ($running.Count) { Fail ("Close {0} first: {1} is running." -f $(if ($running[0].ProcessName -in @("MkEditor", "MealKitEditor")) { "MkEditor" } else { $Name }), $running[0].ProcessName) }
         $zip = Join-Path $temp "tool.zip"
         Write-Host "[MealKit] Downloading $Name $($entry.version)"
         try { Fetch $entry.url $zip } catch { Fail "Download failed: $($_.Exception.Message)" }
@@ -449,7 +495,7 @@ try {
     }
     if ($Command -eq "update") {
         if (-not $To) { Fail "update needs -To" }
-        if (-not $mgr) { Fail "The release index has no MealKit Manager entry." }
+        if (-not $mgr) { Fail "The release index has no MkManager entry." }
         $zip = Join-Path $temp "manager.zip"
         try { Fetch $mgr.url $zip } catch { Fail "Download failed: $($_.Exception.Message)" }
         $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
@@ -472,6 +518,7 @@ try {
             if (-not (Test-Path $exe) -and (Test-Path $old)) { Rename-Item $old $exeName }
             Fail "Could not replace the Manager files: $($_.Exception.Message)"
         }
+        Link-Former-Name $To
         Register $To
         if ($onLinux) { Make-Shortcut (Applications-Folder) $exe | Out-Null }
         Write-Output "updated`t$($mgr.version)"
@@ -496,7 +543,7 @@ try {
     $target = Join-Path $Root $Version
     if (Test-Path (Join-Path $target "VERSION")) {
         if ($onLinux) {
-            try { Write-Editor-Entry $target } catch { Fail "Could not register MealKit Editor: $($_.Exception.Message)" }
+            try { Write-Editor-Entry $target } catch { Fail "Could not register MkEditor: $($_.Exception.Message)" }
             Write-Output "registered`t$target"
             exit 0
         }
